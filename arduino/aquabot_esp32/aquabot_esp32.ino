@@ -15,7 +15,9 @@
  *   - Hotspot 4G (WiFi vers Firebase + Centipède NTRIP)
  *
  * Librairies requises (Gestionnaire de bibliothèques Arduino) :
- *   - SparkFun u-blox GNSS Arduino Library (v3)
+ *   - SparkFun u-blox GNSS v3 (installe bien "v3" par SparkFun Electronics — le fichier
+ *     d'en-tête s'appelle SparkFun_u-blox_GNSS_v3.h, pas "...Arduino_Library.h" comme
+ *     l'ancienne génération de cette bibliothèque)
  *   - QMC5883LCompass
  *   - ArduinoJson (v6)
  *   - WiFi, HTTPClient, WiFiClientSecure (inclus ESP32 Arduino Core)
@@ -25,7 +27,7 @@
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
-#include <SparkFun_u-blox_GNSS_Arduino_Library.h>
+#include <SparkFun_u-blox_GNSS_v3.h>
 #include <QMC5883LCompass.h>
 #include <Wire.h>
 #include <math.h>
