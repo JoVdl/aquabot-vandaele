@@ -7095,16 +7095,28 @@ const ROBOT_PARTS = {
     specs: [['Tension', '12V'], ['Capacité', '100 Ah'], ['Type', 'Gel / décharge lente']],
     priceLabel: '≈ 259 €', priceValue: 259, buyUrl: 'https://www.amazon.fr/Batterie-100ah-12v-d%C3%A9charge-Lente-ULTIMATRON/dp/B08QV9FRSB', buyLabel: 'Batterie Gel 100Ah — Amazon.fr',
   },
+  batterycharger: {
+    name: 'Chargeur batterie 12V', category: 'Alimentation',
+    desc: "Recharge la batterie 12V entre deux chantiers (à la maison ou dans un véhicule, pas embarqué sur le robot) — composant absent de toutes les versions précédentes de cette liste (seule la batterie elle-même était prévue, pas de quoi la recharger).",
+    specs: [['Compatible', 'Plomb-Acide / Gel / LiFePO4'], ['Courant de charge', '3,8 A — recharge une 100Ah en ≈ 24-26h ; pour un tour plus rapide entre deux chantiers le même jour, préférer un modèle 10A+']],
+    priceLabel: '≈ 43 €', priceValue: 43, buyUrl: 'https://www.gotronic.fr/art-chargeur-de-batterie-ac38-26913.htm', buyLabel: 'Chargeur de batterie AC38 — Gotronic',
+  },
   thrusters: {
     name: 'Propulseurs (×4, N/S/E/O)', category: 'Propulsion',
     desc: "4 moteurs de barque électriques 12V façon torpille (corps profilé noir, arbre de fixation vertical, safran sous le nez, hélice 3 pales — comme le modèle réel), placés dans les espaces libres du robot plutôt que sous les flotteurs : un à l'avant et un à l'arrière dans le couloir central (au-delà des flotteurs), un à gauche et un à droite dans l'espace entre les 2 flotteurs de chaque ponton. Cette disposition permet d'avancer, de translater latéralement et de pivoter sur place, sans gouvernail. ⚠ Le budget énergie de l'app (onglet Énergie) suppose 55W max par propulseur (≈4,6A sous 12V) — un vrai moteur hors-bord électrique de barque tire souvent bien plus (plusieurs dizaines d'ampères). Au choix du modèle réel : soit prendre un petit moteur dans ce budget (ex. moteur CC à hélice, pas un vrai hors-bord), soit augmenter `thrusterMaxW` dans les paramètres de l'app pour rester cohérent avec l'autonomie annoncée.",
     specs: [['Type', 'Moteur de barque électrique 12V (façon torpille, hélice 3 pales)'], ['Budget électrique (app)', '≈ 55 W / moteur max (≈4,6 A sous 12V) — à faire correspondre au modèle choisi'], ['Commande', 'Pont en H BTS7960'], ['Disposition', 'Avant / Arrière / Gauche / Droit (espaces libres)']],
     priceLabel: '≈ 40-60 € / pièce (indicatif, à vérifier contre le budget 55W ci-dessus)', priceValue: 200, buyUrl: 'https://www.gotronic.fr/cat-moteurs-cc-1089.htm', buyLabel: 'Moteurs CC étanches — Gotronic (catalogue, pas un modèle précis)',
   },
+  liftmotor: {
+    name: 'Motoréducteur de levage (×2)', category: 'Curage',
+    desc: "Le moteur lui-même (pas son pilote BTS7960, déjà compté séparément) qui entraîne le pignon de chaque crémaillère — un pour la pompe, un pour la sonde bathymétrique. Composant resté entièrement absent des versions précédentes de cette liste : seule l'électronique qui le PILOTE (BTS7960, capteur de courant) était comptée, jamais le moteur physique. Type recherché : motoréducteur à vis sans fin 12V, de préférence autobloquant (l'arbre de sortie reste immobile hors tension — important ici pour que la pompe ne retombe pas en cas de coupure en cours de levage).",
+    specs: [['Type', 'Motoréducteur à vis sans fin 12V, réversible, idéalement autobloquant'], ['Couple', 'À dimensionner selon le poids pompe + crémaillère (non calculé ici)'], ['Quantité', '2 (un par mécanisme : pompe, sonde)']],
+    priceLabel: '≈ 20-80 €/pièce → 40-160 € pour 2 (large fourchette, aucune référence unique vérifiée)', priceValue: 100, buyLabel: 'Pas de lien précis trouvé et vérifié — chercher « motoréducteur 12V vis sans fin autobloquant » (Amazon, ManoMano, rayon motorisation de portail)',
+  },
   pump: {
-    name: 'Pompe de relevage + mécanisme de levage', category: 'Curage',
-    desc: "Pompe submersible cylindrique en inox, avec poignée de transport et cage de protection en acier autour de la crépine (comme sur la pompe réelle), fixée tout en bas d'une crémaillère verticale dentée. Un motoréducteur de type moteur de portail (boîtier gris, compartiment supérieur vissé, plaque de fixation), monté en haut de la tour de levage (voir « Armature complète »), entraîne un pignon denté sur son flanc qui engrène cette crémaillère sur toute sa hauteur — fait descendre la pompe dans la vase (jusqu'à 61cm sous l'eau) puis la remonter jusqu'au-dessus du pont (91cm), guidée sans à-coups. Position de repos (hors cycle de pompage) au niveau du pont. Détection du fond par pic de courant (voir config.h). ⚠ 500 L/min (30 m³/h) est très élevé pour 1800W — les pompes grand public de cette puissance plafonnent plutôt vers 12-15 m³/h (≈ 200-250 L/min) ; valeur corrigée ci-dessous, et une pompe PRO capable de solides à 1800W coûte probablement plus que les 180€ indicatifs (comparables grand public trouvés entre 70€/1100W et 130€/1300W).",
-    specs: [['Puissance pompe', '1800 W'], ['Alimentation pompe', '230V AC — PAS la batterie 12V du robot, voir « Alimentation pompe (230V) »'], ['Débit (corrigé)', '≈ 200-250 L/min réaliste pour 1800W (500 L/min initial trop optimiste)'], ['Mécanisme de levage', 'Motoréducteur 12V (type portail) + pignon/crémaillère'], ['Course', '91cm au-dessus du pont → 61cm sous l\'eau'], ['Position de repos', 'Niveau du pont'], ['Protection', 'Cage acier autour de la crépine']],
+    name: 'Pompe de relevage', category: 'Curage',
+    desc: "Pompe submersible cylindrique en inox, avec poignée de transport et cage de protection en acier autour de la crépine (comme sur la pompe réelle), fixée tout en bas d'une crémaillère verticale dentée entraînée par le motoréducteur de levage (voir « Motoréducteur de levage »), monté en haut de la tour de levage (voir « Armature complète ») — fait descendre la pompe dans la vase (jusqu'à 61cm sous l'eau) puis la remonter jusqu'au-dessus du pont (91cm), guidée sans à-coups. Position de repos (hors cycle de pompage) au niveau du pont. Détection du fond par pic de courant (voir config.h). ⚠ 500 L/min (30 m³/h) est très élevé pour 1800W — les pompes grand public de cette puissance plafonnent plutôt vers 12-15 m³/h (≈ 200-250 L/min) ; valeur corrigée ci-dessous, et une pompe PRO capable de solides à 1800W coûte probablement plus que les 180€ indicatifs (comparables grand public trouvés entre 70€/1100W et 130€/1300W).",
+    specs: [['Puissance pompe', '1800 W'], ['Alimentation pompe', '230V AC — PAS la batterie 12V du robot, voir « Alimentation pompe (230V) »'], ['Débit (corrigé)', '≈ 200-250 L/min réaliste pour 1800W (500 L/min initial trop optimiste)'], ['Course', '91cm au-dessus du pont → 61cm sous l\'eau'], ['Position de repos', 'Niveau du pont'], ['Protection', 'Cage acier autour de la crépine']],
     priceLabel: '≈ 180-350 € selon capacité réelle à gérer les solides (indicatif)', priceValue: 250, buyUrl: 'https://www.vevor.fr/pompes-a-eau-c_11090', buyLabel: 'Pompes eaux chargées — VEVOR (catalogue, pas un modèle précis)',
   },
   pumppower: {
@@ -7121,8 +7133,8 @@ const ROBOT_PARTS = {
   },
   bathyprobe: {
     name: 'Sonde bathymétrique', category: 'Curage',
-    desc: "Plaque en bout de tige, sur son propre motoréducteur + pignon + crémaillère verticale (même principe que le mécanisme de la pompe, voir « Pompe de relevage »), monté juste à côté de celui de la pompe en haut de la tour de levage : sa crémaillère descend juste à côté de celle de la pompe, sans la gêner, pour sonder au plus près de là où la pompe passe. Relève la profondeur d'eau et de vase case par case, indépendamment du cycle de pompage.",
-    specs: [['Détection', 'Pic de courant (interface eau/vase, puis fond dur)'], ['Mécanisme', 'Motoréducteur 12V (type portail) + pignon/crémaillère, dédié'], ['Plaque', '10×10 cm']],
+    desc: "Plaque en bout de tige, sur sa propre crémaillère verticale, entraînée par le 2ème motoréducteur de levage (voir « Motoréducteur de levage »), monté juste à côté de celui de la pompe en haut de la tour de levage : sa crémaillère descend juste à côté de celle de la pompe, sans la gêner, pour sonder au plus près de là où la pompe passe. Relève la profondeur d'eau et de vase case par case, indépendamment du cycle de pompage. La plaque elle-même reste sur mesure ; le motoréducteur qui l'actionne est compté séparément (voir « Motoréducteur de levage »), partagé en budget avec celui de la pompe.",
+    specs: [['Détection', 'Pic de courant (interface eau/vase, puis fond dur)'], ['Plaque', '10×10 cm — fabrication sur mesure']],
     buyLabel: 'Fabrication sur mesure',
   },
 };
@@ -7531,7 +7543,7 @@ function robotZoomAt(px, py, factor) {
   v.zoom = newZoom;
 }
 
-const ROBOT_TOP_LEVEL_PARTS = ['hull', 'frame', 'mast', 'gps', 'controlbox', 'thrusters', 'pump', 'pumppower', 'hose', 'bathyprobe'];
+const ROBOT_TOP_LEVEL_PARTS = ['hull', 'frame', 'mast', 'gps', 'controlbox', 'batterycharger', 'thrusters', 'liftmotor', 'pump', 'pumppower', 'hose', 'bathyprobe'];
 
 // ============================================================
 // ROBOT PROCUREMENT — suivi d'achat des composants (onglet Robot)
