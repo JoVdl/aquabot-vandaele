@@ -454,10 +454,14 @@ void pollCommands() {
   if (fields.isNull()) return;
 
   String cmd = fields["command"]["stringValue"] | "";
-  long   ts  = fields["timestamp"]["integerValue"] | 0L;
+  // L'API REST Firestore encode les integerValue en CHAÎNE (pas en nombre JSON brut),
+  // pour ne pas perdre de précision sur les int64 côté JS — ArduinoJson ne convertit
+  // jamais une chaîne en nombre automatiquement (ts valait donc toujours 0 ici, et la
+  // commande était systématiquement ignorée ci-dessous, silencieusement).
+  long long ts = atoll(fields["timestamp"]["integerValue"] | "0");
 
-  // Ignorer les vieilles commandes (> 10s)
-  static long lastCmdTs = 0;
+  // Ignorer les vieilles commandes déjà traitées
+  static long long lastCmdTs = 0;
   if (ts <= lastCmdTs) return;
   lastCmdTs = ts;
 
@@ -489,7 +493,7 @@ void pollCommands() {
     p_mudDepth         = fields["mudDepth"]["doubleValue"]         | 0.3f;
     p_pumpDescentSpeed = fields["pumpDescentSpeed"]["doubleValue"] | 0.05f;
     p_pumpAscentSpeed  = fields["pumpAscentSpeed"]["doubleValue"]  | 0.08f;
-    p_miniCycles       = fields["miniCycles"]["integerValue"]      | 3;
+    p_miniCycles       = atoi(fields["miniCycles"]["integerValue"] | "3");
     p_pumpFlow         = fields["pumpFlow"]["doubleValue"]         | 500.0f;
 
     if (!plannedPath.empty()) {
