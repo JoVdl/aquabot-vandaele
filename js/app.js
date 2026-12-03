@@ -7049,9 +7049,9 @@ const ROBOT_PARTS = {
   controlbox: {
     name: 'Caisse électrique (batteries + électronique)', category: 'Électronique',
     desc: "Grosse caisse en fer montée sur un support surélevé, à l'extrémité arrière de l'armature centrale, posée EN TRAVERS du robot sur les 2 longerons intérieurs du couloir central, regroupant les batteries et toute l'électronique de pilotage — cliquez sur « Ouvrir la caisse » ci-dessous pour voir chaque composant à l'intérieur.",
-    specs: [['Dimensions', '85 × 35 × 35 cm'], ['Position', 'Support surélevé, en travers, extrémité arrière de l\'armature'], ['Protection', 'IP65 / IP67'], ['Contenu', "Batterie, ESP32, 4× pilotes moteurs, relais pompe, capteurs de courant, boussole"]],
+    specs: [['Dimensions', '85 × 35 × 35 cm'], ['Position', 'Support surélevé, en travers, extrémité arrière de l\'armature'], ['Protection', 'IP65 / IP67'], ['Contenu', "Batterie, ESP32, 6× pilotes moteurs, relais pompe, capteurs de courant, boussole, routeur 4G"]],
     priceLabel: '≈ 486 € (coffret seul, indicatif)', priceValue: 486, buyUrl: 'https://www.achat-electrique.com/fr/3201-coffret-electrique-en-polyester-etanche-ip66-800x600x300-porte-vitree-avec-auvent-ide.html', buyLabel: 'Coffret polyester étanche IP66, 80×60×30cm — achat-electrique.com',
-    composite: true, subParts: ['battery', 'esp32', 'drivers', 'relay', 'currentsensors', 'compass'],
+    composite: true, subParts: ['battery', 'esp32', 'drivers', 'relay', 'currentsensors', 'compass', 'connectivity'],
   },
   esp32: {
     name: 'Microcontrôleur ESP32-WROOM-32', category: 'Électronique', parent: 'controlbox',
@@ -7060,10 +7060,10 @@ const ROBOT_PARTS = {
     priceLabel: '≈ 11 €', priceValue: 11, buyUrl: 'https://www.amazon.fr/Espressif-d%C3%A9veloppement-ESP32-DEVKITC-l%C3%A9valuation-ESP32-WROOM-32D/dp/B07G1867ZX', buyLabel: 'ESP32-DevKitC — Amazon.fr',
   },
   drivers: {
-    name: 'Pilotes moteurs BTS7960 (×4)', category: 'Électronique', parent: 'controlbox',
-    desc: "Un pont en H par propulseur (avant-gauche, avant-droit, arrière-gauche, arrière-droit), pour inverser le sens et moduler la puissance indépendamment sur chaque coin — permet de translater latéralement et de pivoter sur place sans gouvernail, utile pour tenir position pendant le pompage.",
-    specs: [['Courant max', '43 A'], ['Commande', 'PWM (RPWM / LPWM)']],
-    priceLabel: '≈ 9 € / pièce', priceValue: 36, buyUrl: 'https://www.amazon.fr/BTS7960B-puissance-conducteur-voiture-intelligente/dp/B00GKF8966', buyLabel: 'BTS7960 43A — Amazon.fr',
+    name: 'Pilotes moteurs BTS7960 (×6)', category: 'Électronique', parent: 'controlbox',
+    desc: "Un pont en H par moteur à commander indépendamment en sens et en puissance — PAS seulement les 4 propulseurs (avant-gauche, avant-droit, arrière-gauche, arrière-droit) : le moteur de levage de la pompe et celui de la sonde bathymétrique en utilisent chacun un aussi (voir arduino/aquabot_esp32/config.h, « 5ème » et « 6ème moteur ») — 6 au total, pas 4 (erreur corrigée dans cette liste). Pour les propulseurs, ce montage permet de translater latéralement et de pivoter sur place sans gouvernail, utile pour tenir position pendant le pompage.",
+    specs: [['Courant max', '43 A (très au-dessus du besoin réel des propulseurs — voir « Propulseurs »)'], ['Commande', 'PWM (RPWM / LPWM)'], ['Quantité', '6 (4 propulseurs + levage pompe + levage sonde)']],
+    priceLabel: '≈ 9 € / pièce → 54 € pour 6', priceValue: 54, buyUrl: 'https://www.amazon.fr/BTS7960B-puissance-conducteur-voiture-intelligente/dp/B00GKF8966', buyLabel: 'BTS7960 43A — Amazon.fr',
   },
   relay: {
     name: 'Relais SSR pompe (230V)', category: 'Électronique', parent: 'controlbox',
@@ -7073,15 +7073,21 @@ const ROBOT_PARTS = {
   },
   currentsensors: {
     name: 'Capteurs de courant ACS712 (×2)', category: 'Électronique', parent: 'controlbox',
-    desc: "Mesurent le courant de la pompe et de la sonde bathymétrique pour détecter le fond (pic de courant à l'arrêt mécanique de la descente), sans capteur de position dédié.",
-    specs: [['Principe', 'Effet Hall'], ['Sortie', '66 mV/A (modèle 30A)']],
+    desc: "Mesurent le courant du moteur de levage de la pompe et de celui de la sonde bathymétrique pour détecter le fond (pic de courant à l'arrêt mécanique de la descente), sans capteur de position dédié. ⚠ Le modèle 30A (lien ci-dessous) couvre large mais perd en précision si le moteur de levage réel ne tire que 2-5A (cas courant d'un motoréducteur type portail) : à vérifier une fois le moteur choisi — un modèle 20A (ex. Gotronic réf. VMA323) donnerait une lecture plus fine du pic de courant.",
+    specs: [['Principe', 'Effet Hall'], ['Sortie', '66 mV/A (modèle 30A) — plus précis en 20A si le courant réel est faible']],
     priceLabel: '≈ 7 € / pièce', priceValue: 14, buyUrl: 'https://www.amazon.fr/Module-capteur-courant-ACS712-30/dp/B0922FCH6L', buyLabel: 'ACS712 30A — Amazon.fr',
   },
   compass: {
     name: 'Boussole électronique QMC5883L', category: 'Électronique', parent: 'controlbox',
-    desc: "Donne le cap du robot à l'arrêt ou à faible vitesse, quand le cap GPS (course over ground) n'est pas fiable.",
-    specs: [['Interface', 'I2C'], ['Adresse', '0x0D']],
+    desc: "Donne le cap du robot à l'arrêt ou à faible vitesse, quand le cap GPS (course over ground) n'est pas fiable. ⚠ Un magnétomètre est sensible au métal : à monter le plus loin possible de l'armature en acier et des moteurs/batterie (idéalement en haut du mât GPS, pas dans la caisse électrique en acier) — sinon le cap lu peut être faux sans que rien ne le signale.",
+    specs: [['Interface', 'I2C'], ['Adresse', '0x0D'], ['Montage', 'À distance du métal/des moteurs (ex. haut du mât GPS), pas dans la caisse acier']],
     priceLabel: '≈ 5 €', priceValue: 5, buyUrl: 'https://www.ebay.fr/itm/GY-273-QMC5883L-HMC5883L-Variant-3-Axis-Compass-Magnetometer-Module-SOLDERED-/282834089264', buyLabel: 'GY-273 QMC5883L — eBay',
+  },
+  connectivity: {
+    name: 'Routeur 4G (NTRIP + liaison app)', category: 'Électronique', parent: 'controlbox',
+    desc: "Fournit le WiFi auquel l'ESP32 se connecte (voir config.h, « WiFi hotspot 4G ») pour recevoir les corrections RTK (NTRIP/Centipède) et dialoguer avec cette application via Firebase — sans lui, pas de connexion internet au bord de l'étang. Composant manquant dans les versions précédentes de cette liste (on supposait un téléphone en point d'accès, pas toujours pratique en continu).",
+    specs: [['Alternative gratuite', 'Point d\'accès WiFi d\'un smartphone (fonctionne, mais monopolise le téléphone + sa batterie)'], ['Carte SIM', 'Data uniquement, forfait séparé non inclus dans ce prix']],
+    priceLabel: '≈ 55-100 € (+ forfait data séparé)', priceValue: 70, buyUrl: 'https://www.powerplanetonline.com/fr/huawei-e5576-320-routeur-mobile-wifi-4g-lte', buyLabel: 'Huawei E5576-320 4G — PowerPlanetOnline',
   },
   battery: {
     name: 'Batterie 12V (décharge lente)', category: 'Alimentation', parent: 'controlbox',
@@ -7091,15 +7097,21 @@ const ROBOT_PARTS = {
   },
   thrusters: {
     name: 'Propulseurs (×4, N/S/E/O)', category: 'Propulsion',
-    desc: "4 moteurs de barque électriques 12V façon torpille (corps profilé noir, arbre de fixation vertical, safran sous le nez, hélice 3 pales — comme le modèle réel), placés dans les espaces libres du robot plutôt que sous les flotteurs : un à l'avant et un à l'arrière dans le couloir central (au-delà des flotteurs), un à gauche et un à droite dans l'espace entre les 2 flotteurs de chaque ponton. Cette disposition permet d'avancer, de translater latéralement et de pivoter sur place, sans gouvernail.",
-    specs: [['Type', 'Moteur de barque électrique 12V (façon torpille, hélice 3 pales)'], ['Commande', 'Pont en H BTS7960'], ['Disposition', 'Avant / Arrière / Gauche / Droit (espaces libres)']],
-    priceLabel: '≈ 40-60 € / pièce (indicatif)', priceValue: 200, buyUrl: 'https://www.gotronic.fr/cat-moteurs-cc-1089.htm', buyLabel: 'Moteurs CC étanches — Gotronic',
+    desc: "4 moteurs de barque électriques 12V façon torpille (corps profilé noir, arbre de fixation vertical, safran sous le nez, hélice 3 pales — comme le modèle réel), placés dans les espaces libres du robot plutôt que sous les flotteurs : un à l'avant et un à l'arrière dans le couloir central (au-delà des flotteurs), un à gauche et un à droite dans l'espace entre les 2 flotteurs de chaque ponton. Cette disposition permet d'avancer, de translater latéralement et de pivoter sur place, sans gouvernail. ⚠ Le budget énergie de l'app (onglet Énergie) suppose 55W max par propulseur (≈4,6A sous 12V) — un vrai moteur hors-bord électrique de barque tire souvent bien plus (plusieurs dizaines d'ampères). Au choix du modèle réel : soit prendre un petit moteur dans ce budget (ex. moteur CC à hélice, pas un vrai hors-bord), soit augmenter `thrusterMaxW` dans les paramètres de l'app pour rester cohérent avec l'autonomie annoncée.",
+    specs: [['Type', 'Moteur de barque électrique 12V (façon torpille, hélice 3 pales)'], ['Budget électrique (app)', '≈ 55 W / moteur max (≈4,6 A sous 12V) — à faire correspondre au modèle choisi'], ['Commande', 'Pont en H BTS7960'], ['Disposition', 'Avant / Arrière / Gauche / Droit (espaces libres)']],
+    priceLabel: '≈ 40-60 € / pièce (indicatif, à vérifier contre le budget 55W ci-dessus)', priceValue: 200, buyUrl: 'https://www.gotronic.fr/cat-moteurs-cc-1089.htm', buyLabel: 'Moteurs CC étanches — Gotronic (catalogue, pas un modèle précis)',
   },
   pump: {
     name: 'Pompe de relevage + mécanisme de levage', category: 'Curage',
-    desc: "Pompe submersible cylindrique en inox, avec poignée de transport et cage de protection en acier autour de la crépine (comme sur la pompe réelle), fixée tout en bas d'une crémaillère verticale dentée. Un motoréducteur de type moteur de portail (boîtier gris, compartiment supérieur vissé, plaque de fixation), monté en haut de la tour de levage (voir « Armature complète »), entraîne un pignon denté sur son flanc qui engrène cette crémaillère sur toute sa hauteur — fait descendre la pompe dans la vase (jusqu'à 61cm sous l'eau) puis la remonter jusqu'au-dessus du pont (91cm), guidée sans à-coups. Position de repos (hors cycle de pompage) au niveau du pont. Détection du fond par pic de courant (voir config.h).",
-    specs: [['Puissance pompe', '1800 W'], ['Alimentation pompe', '230V AC'], ['Débit', '≈ 500 L/min (paramétrable)'], ['Mécanisme de levage', 'Motoréducteur 12V (type portail) + pignon/crémaillère'], ['Course', '91cm au-dessus du pont → 61cm sous l\'eau'], ['Position de repos', 'Niveau du pont'], ['Protection', 'Cage acier autour de la crépine']],
-    priceLabel: '≈ 180 € (pompe, indicatif)', priceValue: 180, buyUrl: 'https://www.vevor.fr/pompes-a-eau-c_11090', buyLabel: 'Pompes eaux chargées — VEVOR',
+    desc: "Pompe submersible cylindrique en inox, avec poignée de transport et cage de protection en acier autour de la crépine (comme sur la pompe réelle), fixée tout en bas d'une crémaillère verticale dentée. Un motoréducteur de type moteur de portail (boîtier gris, compartiment supérieur vissé, plaque de fixation), monté en haut de la tour de levage (voir « Armature complète »), entraîne un pignon denté sur son flanc qui engrène cette crémaillère sur toute sa hauteur — fait descendre la pompe dans la vase (jusqu'à 61cm sous l'eau) puis la remonter jusqu'au-dessus du pont (91cm), guidée sans à-coups. Position de repos (hors cycle de pompage) au niveau du pont. Détection du fond par pic de courant (voir config.h). ⚠ 500 L/min (30 m³/h) est très élevé pour 1800W — les pompes grand public de cette puissance plafonnent plutôt vers 12-15 m³/h (≈ 200-250 L/min) ; valeur corrigée ci-dessous, et une pompe PRO capable de solides à 1800W coûte probablement plus que les 180€ indicatifs (comparables grand public trouvés entre 70€/1100W et 130€/1300W).",
+    specs: [['Puissance pompe', '1800 W'], ['Alimentation pompe', '230V AC — PAS la batterie 12V du robot, voir « Alimentation pompe (230V) »'], ['Débit (corrigé)', '≈ 200-250 L/min réaliste pour 1800W (500 L/min initial trop optimiste)'], ['Mécanisme de levage', 'Motoréducteur 12V (type portail) + pignon/crémaillère'], ['Course', '91cm au-dessus du pont → 61cm sous l\'eau'], ['Position de repos', 'Niveau du pont'], ['Protection', 'Cage acier autour de la crépine']],
+    priceLabel: '≈ 180-350 € selon capacité réelle à gérer les solides (indicatif)', priceValue: 250, buyUrl: 'https://www.vevor.fr/pompes-a-eau-c_11090', buyLabel: 'Pompes eaux chargées — VEVOR (catalogue, pas un modèle précis)',
+  },
+  pumppower: {
+    name: 'Alimentation pompe (230V)', category: 'Alimentation',
+    desc: "La pompe (1800W/230V) n'est PAS alimentée par la batterie 12V du robot — composant entièrement absent des versions précédentes de cette liste. Deux options selon le site : si une prise secteur est disponible à proximité de la berge (ex. bloc sanitaire d'un camping), une rallonge étanche suffit et c'est la solution la moins chère ; sinon il faut un groupe électrogène (ou un onduleur + batterie dédiée, plus lourd et plus cher) capable d'encaisser le pic de démarrage du moteur de pompe, pas seulement son régime nominal.",
+    specs: [['Option 1 (secteur à proximité)', 'Rallonge étanche IP44 extérieure, 25m, câble H07RN-F'], ['Option 2 (pas de secteur)', 'Groupe électrogène ≥ 2,5-3 kW (pic démarrage pompe), indicatif 300-600 €, à dimensionner selon le modèle de pompe retenu']],
+    priceLabel: '≈ 109 € (rallonge, si secteur dispo) — sinon 300-600 € (groupe électrogène)', priceValue: 109, buyUrl: 'https://www.auchan.fr/brennenstuhl-rallonge-electrique-brennenstuhl-garant-ip44-25m-exterieure/pr-9cc17679-af03-44dc-8108-7fb630c53ccb', buyLabel: 'Rallonge étanche IP44 25m Brennenstuhl — Auchan.fr',
   },
   hose: {
     name: 'Tuyau de refoulement (plat toile)', category: 'Curage',
@@ -7519,7 +7531,7 @@ function robotZoomAt(px, py, factor) {
   v.zoom = newZoom;
 }
 
-const ROBOT_TOP_LEVEL_PARTS = ['hull', 'frame', 'mast', 'gps', 'controlbox', 'thrusters', 'pump', 'hose', 'bathyprobe'];
+const ROBOT_TOP_LEVEL_PARTS = ['hull', 'frame', 'mast', 'gps', 'controlbox', 'thrusters', 'pump', 'pumppower', 'hose', 'bathyprobe'];
 
 // ============================================================
 // ROBOT PROCUREMENT — suivi d'achat des composants (onglet Robot)
