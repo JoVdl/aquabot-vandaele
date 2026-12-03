@@ -130,14 +130,11 @@ float volumePumped   = 0;   // litres cumulés depuis le démarrage
 float p_pumpFlow     = 500.0f; // L/min, reçu depuis l'app (voir pollCommands)
 
 // ── Moteur descente pompe (5ème moteur, BTS7960) ──────────────────────
-// Canaux LEDC 8-9 (0-7 occupés par les 4 propulseurs)
-#define PUMP_MOTOR_CH_R  8
-#define PUMP_MOTOR_CH_L  9
+// API LEDC par broche (ledcAttach/ledcWrite(pin,...), cœur ESP32 Arduino 3.0+) : plus
+// besoin de numéro de canal, chaque broche PWM est adressée directement par son numéro.
 int   pumpMotorPwm   = 0;   // PWM courant (rampe progressive)
 
-// ── Moteur sonde bathymétrique (6ème moteur, BTS7960) — canaux LEDC 10-11
-#define BATHY_MOTOR_CH_R  10
-#define BATHY_MOTOR_CH_L  11
+// ── Moteur sonde bathymétrique (6ème moteur, BTS7960)
 int   bathyMotorPwm  = 0;   // PWM courant (rampe progressive)
 
 // ── Paramètres reçus depuis l'app ─────────────────────────────────────
@@ -168,33 +165,27 @@ Vec2 gpsToLocal(double lat, double lng) {
 // ─────────────────────────────────────────────────────────────────────
 void motorSetup() {
   for (int i = 0; i < 4; i++) {
-    ledcSetup(i * 2,     5000, 8);
-    ledcSetup(i * 2 + 1, 5000, 8);
-    ledcAttachPin(MOTOR_RPWM[i], i * 2);
-    ledcAttachPin(MOTOR_LPWM[i], i * 2 + 1);
+    ledcAttach(MOTOR_RPWM[i], 5000, 8);
+    ledcAttach(MOTOR_LPWM[i], 5000, 8);
     pinMode(MOTOR_EN[i], OUTPUT);
     digitalWrite(MOTOR_EN[i], HIGH);
-    ledcWrite(i * 2,     0);
-    ledcWrite(i * 2 + 1, 0);
+    ledcWrite(MOTOR_RPWM[i], 0);
+    ledcWrite(MOTOR_LPWM[i], 0);
   }
   // 5ème moteur : descente/remontée pompe
-  ledcSetup(PUMP_MOTOR_CH_R, 5000, 8);
-  ledcSetup(PUMP_MOTOR_CH_L, 5000, 8);
-  ledcAttachPin(PUMP_MOTOR_RPWM, PUMP_MOTOR_CH_R);
-  ledcAttachPin(PUMP_MOTOR_LPWM, PUMP_MOTOR_CH_L);
+  ledcAttach(PUMP_MOTOR_RPWM, 5000, 8);
+  ledcAttach(PUMP_MOTOR_LPWM, 5000, 8);
   pinMode(PUMP_MOTOR_EN, OUTPUT);
   digitalWrite(PUMP_MOTOR_EN, HIGH);
-  ledcWrite(PUMP_MOTOR_CH_R, 0);
-  ledcWrite(PUMP_MOTOR_CH_L, 0);
+  ledcWrite(PUMP_MOTOR_RPWM, 0);
+  ledcWrite(PUMP_MOTOR_LPWM, 0);
 
   // 6ème moteur : sonde bathymétrique — EN relié en direct au 12V (pas de broche ESP32),
   // voir config.h
-  ledcSetup(BATHY_MOTOR_CH_R, 5000, 8);
-  ledcSetup(BATHY_MOTOR_CH_L, 5000, 8);
-  ledcAttachPin(BATHY_MOTOR_RPWM, BATHY_MOTOR_CH_R);
-  ledcAttachPin(BATHY_MOTOR_LPWM, BATHY_MOTOR_CH_L);
-  ledcWrite(BATHY_MOTOR_CH_R, 0);
-  ledcWrite(BATHY_MOTOR_CH_L, 0);
+  ledcAttach(BATHY_MOTOR_RPWM, 5000, 8);
+  ledcAttach(BATHY_MOTOR_LPWM, 5000, 8);
+  ledcWrite(BATHY_MOTOR_RPWM, 0);
+  ledcWrite(BATHY_MOTOR_LPWM, 0);
 
   // Capteurs courant (ADC)
   pinMode(PUMP_CURRENT_PIN, INPUT);
@@ -206,19 +197,19 @@ void motorSetup() {
 
 // Pousse le propulseur i vers l'avant (poussée positive)
 void motorForward(int i, int pwm) {
-  ledcWrite(i * 2,     constrain(pwm, 0, 255));
-  ledcWrite(i * 2 + 1, 0);
+  ledcWrite(MOTOR_RPWM[i], constrain(pwm, 0, 255));
+  ledcWrite(MOTOR_LPWM[i], 0);
 }
 
 // Pousse le propulseur i vers l'arrière (poussée négative)
 void motorReverse(int i, int pwm) {
-  ledcWrite(i * 2,     0);
-  ledcWrite(i * 2 + 1, constrain(pwm, 0, 255));
+  ledcWrite(MOTOR_RPWM[i], 0);
+  ledcWrite(MOTOR_LPWM[i], constrain(pwm, 0, 255));
 }
 
 void motorStop(int i) {
-  ledcWrite(i * 2, 0);
-  ledcWrite(i * 2 + 1, 0);
+  ledcWrite(MOTOR_RPWM[i], 0);
+  ledcWrite(MOTOR_LPWM[i], 0);
 }
 
 void stopAllMotors() {
@@ -237,21 +228,21 @@ void pumpOff() { digitalWrite(PUMP_PIN, PUMP_ACTIVE_HIGH ? LOW : HIGH); }
 void pumpMotorDescend(int targetPwm) {
   if (pumpMotorPwm < PUMP_PWM_START) pumpMotorPwm = PUMP_PWM_START;
   else pumpMotorPwm = min(pumpMotorPwm + PUMP_PWM_STEP, targetPwm);
-  ledcWrite(PUMP_MOTOR_CH_R, pumpMotorPwm);
-  ledcWrite(PUMP_MOTOR_CH_L, 0);
+  ledcWrite(PUMP_MOTOR_RPWM, pumpMotorPwm);
+  ledcWrite(PUMP_MOTOR_LPWM, 0);
 }
 
 void pumpMotorAscend(int targetPwm) {
   if (pumpMotorPwm < PUMP_PWM_START) pumpMotorPwm = PUMP_PWM_START;
   else pumpMotorPwm = min(pumpMotorPwm + PUMP_PWM_STEP, targetPwm);
-  ledcWrite(PUMP_MOTOR_CH_R, 0);
-  ledcWrite(PUMP_MOTOR_CH_L, pumpMotorPwm);
+  ledcWrite(PUMP_MOTOR_RPWM, 0);
+  ledcWrite(PUMP_MOTOR_LPWM, pumpMotorPwm);
 }
 
 void pumpMotorStop() {
   pumpMotorPwm = 0;
-  ledcWrite(PUMP_MOTOR_CH_R, 0);
-  ledcWrite(PUMP_MOTOR_CH_L, 0);
+  ledcWrite(PUMP_MOTOR_RPWM, 0);
+  ledcWrite(PUMP_MOTOR_LPWM, 0);
 }
 
 // Lecture courant : moyenne 4 échantillons pour lisser le bruit ADC
@@ -265,19 +256,19 @@ int readPumpCurrent() {
 void bathyMotorDescend(int targetPwm) {
   if (bathyMotorPwm < BATHY_PWM_START) bathyMotorPwm = BATHY_PWM_START;
   else bathyMotorPwm = min(bathyMotorPwm + BATHY_PWM_STEP, targetPwm);
-  ledcWrite(BATHY_MOTOR_CH_R, bathyMotorPwm);
-  ledcWrite(BATHY_MOTOR_CH_L, 0);
+  ledcWrite(BATHY_MOTOR_RPWM, bathyMotorPwm);
+  ledcWrite(BATHY_MOTOR_LPWM, 0);
 }
 void bathyMotorAscend(int targetPwm) {
   if (bathyMotorPwm < BATHY_PWM_START) bathyMotorPwm = BATHY_PWM_START;
   else bathyMotorPwm = min(bathyMotorPwm + BATHY_PWM_STEP, targetPwm);
-  ledcWrite(BATHY_MOTOR_CH_R, 0);
-  ledcWrite(BATHY_MOTOR_CH_L, bathyMotorPwm);
+  ledcWrite(BATHY_MOTOR_RPWM, 0);
+  ledcWrite(BATHY_MOTOR_LPWM, bathyMotorPwm);
 }
 void bathyMotorStop() {
   bathyMotorPwm = 0;
-  ledcWrite(BATHY_MOTOR_CH_R, 0);
-  ledcWrite(BATHY_MOTOR_CH_L, 0);
+  ledcWrite(BATHY_MOTOR_RPWM, 0);
+  ledcWrite(BATHY_MOTOR_LPWM, 0);
 }
 int readBathyCurrent() {
   int sum = 0;
