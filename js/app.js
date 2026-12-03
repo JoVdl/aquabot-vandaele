@@ -7042,8 +7042,8 @@ const ROBOT_PARTS = {
   },
   gps: {
     name: 'Récepteur GPS RTK (ZED-F9P)', category: 'Navigation',
-    desc: "Positionnement centimétrique en temps réel (RTK), corrections reçues via NTRIP (réseau Centipède) — voir arduino/aquabot_esp32/config.h. C'est lui qui permet au robot de suivre précisément le quadrillage de cases planifié.",
-    specs: [['Puce', 'u-blox ZED-F9P'], ['Précision', '≈ 1-2 cm (RTK fixe)'], ['Interface', 'I2C'], ['Fréquence', "jusqu'à 5 Hz"]],
+    desc: "Positionnement centimétrique en temps réel (RTK), corrections reçues via NTRIP (réseau Centipède) — voir arduino/aquabot_esp32/config.h. C'est lui qui permet au robot de suivre précisément le quadrillage de cases planifié. Il existe un successeur plus performant (u-blox ZED-X20P, triple bande L1/L2/L5, fix plus rapide, positionnement possible sans station de base via PPP) mais à plus du double du prix — un vrai gain surtout en ville/sous couvert végétal dense ; pour un usage en plein ciel avec corrections NTRIP déjà en place (notre cas), le ZED-F9P reste le meilleur rapport précision/prix.",
+    specs: [['Puce', 'u-blox ZED-F9P'], ['Précision', '≈ 1-2 cm (RTK fixe)'], ['Interface', 'I2C'], ['Fréquence', "jusqu'à 5 Hz"], ['Successeur plus performant', 'ZED-X20P (triple bande, PPP) — ≈ 2× le prix, pas nécessaire ici']],
     priceLabel: '≈ 230 €', priceValue: 230, buyUrl: 'https://www.sparkfun.com/sparkfun-gps-rtk2-board-zed-f9p-qwiic-gps-15136.html', buyLabel: 'SparkFun GPS-RTK2 (ZED-F9P)',
   },
   controlbox: {
@@ -7078,16 +7078,16 @@ const ROBOT_PARTS = {
     priceLabel: '≈ 7 € / pièce', priceValue: 14, buyUrl: 'https://www.amazon.fr/Module-capteur-courant-ACS712-30/dp/B0922FCH6L', buyLabel: 'ACS712 30A — Amazon.fr',
   },
   compass: {
-    name: 'Boussole électronique QMC5883L', category: 'Électronique', parent: 'controlbox',
-    desc: "Donne le cap du robot à l'arrêt ou à faible vitesse, quand le cap GPS (course over ground) n'est pas fiable. ⚠ Un magnétomètre est sensible au métal : à monter le plus loin possible de l'armature en acier et des moteurs/batterie (idéalement en haut du mât GPS, pas dans la caisse électrique en acier) — sinon le cap lu peut être faux sans que rien ne le signale.",
-    specs: [['Interface', 'I2C'], ['Adresse', '0x0D'], ['Montage', 'À distance du métal/des moteurs (ex. haut du mât GPS), pas dans la caisse acier']],
-    priceLabel: '≈ 5 €', priceValue: 5, buyUrl: 'https://www.ebay.fr/itm/GY-273-QMC5883L-HMC5883L-Variant-3-Axis-Compass-Magnetometer-Module-SOLDERED-/282834089264', buyLabel: 'GY-273 QMC5883L — eBay',
+    name: 'Boussole électronique (MMC5603)', category: 'Électronique', parent: 'controlbox',
+    desc: "Donne le cap du robot à l'arrêt ou à faible vitesse, quand le cap GPS (course over ground) n'est pas fiable. ⚠ Un magnétomètre est sensible au métal : à monter le plus loin possible de l'armature en acier et des moteurs/batterie (idéalement en haut du mât GPS, pas dans la caisse électrique en acier) — sinon le cap lu peut être faux sans que rien ne le signale. Le clone GY-273/GY-271 (QMC5883L) initialement listé n'a plus de lien fiable (annonce eBay supprimée) et ce marché mélange souvent deux puces différentes sous la même référence (HMC5883L arrêtée vs QMC5883L) — remplacé par un module de marque identifiée chez un revendeur français, au prix d'un petit ajustement du firmware (adresse I2C différente de celle codée dans config.h pour le QMC5883L).",
+    specs: [['Interface', 'I2C (Qwiic/STEMMA QT — même connecteur que le GPS)'], ['Montage', 'À distance du métal/des moteurs (ex. haut du mât GPS), pas dans la caisse acier'], ['⚠ Firmware', 'config.h cible l\'adresse I2C du QMC5883L (0x0D) — à adapter pour le MMC5603']],
+    priceLabel: '≈ 8 €', priceValue: 8, buyUrl: 'https://www.gotronic.fr/art-magnetometre-3-axes-mmc5603-ada5579-35829.htm', buyLabel: 'Magnétomètre MMC5603 — Gotronic',
   },
   connectivity: {
     name: 'Routeur 4G (NTRIP + liaison app)', category: 'Électronique', parent: 'controlbox',
     desc: "Fournit le WiFi auquel l'ESP32 se connecte (voir config.h, « WiFi hotspot 4G ») pour recevoir les corrections RTK (NTRIP/Centipède) et dialoguer avec cette application via Firebase — sans lui, pas de connexion internet au bord de l'étang. Composant manquant dans les versions précédentes de cette liste (on supposait un téléphone en point d'accès, pas toujours pratique en continu).",
     specs: [['Alternative gratuite', 'Point d\'accès WiFi d\'un smartphone (fonctionne, mais monopolise le téléphone + sa batterie)'], ['Carte SIM', 'Data uniquement, forfait séparé non inclus dans ce prix']],
-    priceLabel: '≈ 55-100 € (+ forfait data séparé)', priceValue: 70, buyUrl: 'https://www.powerplanetonline.com/fr/huawei-e5576-320-routeur-mobile-wifi-4g-lte', buyLabel: 'Huawei E5576-320 4G — PowerPlanetOnline',
+    priceLabel: '≈ 90 € (+ forfait data séparé)', priceValue: 90, buyUrl: 'https://www.ldlc.com/fiche/PB00181022.html', buyLabel: 'TP-Link M7350 4G — LDLC',
   },
   battery: {
     name: 'Batterie 12V (décharge lente)', category: 'Alimentation', parent: 'controlbox',
