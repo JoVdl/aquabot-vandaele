@@ -13,6 +13,8 @@
  *   - Capteur courant (GPIO 35) pour détection interface vase / fond dur sonde bathymétrique
  *   - Relais SSR 230V (pompe)
  *   - Hotspot 4G (WiFi vers Firebase + Centipède NTRIP)
+ *   - Écran OLED I2C 128×64 (SSD1306, adresse 0x3C) — état en direct, optionnel : si absent
+ *     ou non détecté au démarrage, le sketch continue sans lui (voir oledSetup())
  *
  * Librairies requises (Gestionnaire de bibliothèques Arduino) :
  *   - SparkFun u-blox GNSS v3 (installe bien "v3" par SparkFun Electronics — le fichier
@@ -20,6 +22,7 @@
  *     l'ancienne génération de cette bibliothèque)
  *   - QMC5883LCompass
  *   - ArduinoJson (v6)
+ *   - Adafruit SSD1306 + Adafruit GFX Library (écran OLED)
  *   - WiFi, HTTPClient, WiFiClientSecure (inclus ESP32 Arduino Core)
  */
 
@@ -29,6 +32,8 @@
 #include <ArduinoJson.h>
 #include <SparkFun_u-blox_GNSS_v3.h>
 #include <QMC5883LCompass.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
 #include <Wire.h>
 #include <math.h>
 #include <vector>
@@ -39,6 +44,15 @@ SFE_UBLOX_GNSS gps;
 
 // ── Boussole ──────────────────────────────────────────────────────────
 QMC5883LCompass compass;
+
+// ── Écran OLED (état en direct) ─────────────────────────────────────────
+// Partage le bus I2C du GPS/boussole. Adresse 0x3C la plus courante pour un
+// module SSD1306 128x64 — si ton module répond à une autre adresse (0x3D
+// sur certains modèles), change-la ci-dessous.
+#define OLED_I2C_ADDR 0x3C
+Adafruit_SSD1306 oled(128, 64, &Wire, -1);
+bool   oledOk           = false;
+String lastCmdReceived  = "-";
 
 // ── NTRIP ─────────────────────────────────────────────────────────────
 WiFiClient ntripClient;
@@ -151,6 +165,8 @@ int   p_miniCycles       = 3;
 unsigned long lastTelemetry   = 0;
 unsigned long lastCommandPoll = 0;
 unsigned long lastTick        = 0;
+unsigned long lastOledRefresh = 0;
+#define OLED_REFRESH_MS 300
 
 // ─────────────────────────────────────────────────────────────────────
 // CONVERSION COORDONNÉES
@@ -410,6 +426,9 @@ String firestoreURL(const String& collection, const String& docId) {
          + collection + "/" + docId + "?key=" FIREBASE_API_KEY;
 }
 
+int lastGetCode   = 0;  // dernier code HTTP de lecture Firestore (commandes) — pour debug/écran
+int lastPatchCode = 0;  // dernier code HTTP d'écriture Firestore (télémétrie) — pour debug/écran
+
 String firestoreGet(const String& col, const String& doc) {
   WiFiClientSecure client;
   client.setInsecure();
@@ -417,6 +436,10 @@ String firestoreGet(const String& col, const String& doc) {
   https.begin(client, firestoreURL(col, doc));
   https.setTimeout(5000);
   int code = https.GET();
+  lastGetCode = code;
+  if (code != 200) {
+    Serial.println("[FIRESTORE GET] échec " + col + "/" + doc + " → code " + String(code));
+  }
   String result = (code == 200) ? https.getString() : "";
   https.end();
   return result;
@@ -430,8 +453,53 @@ bool firestorePatch(const String& col, const String& doc, const String& body) {
   https.setTimeout(5000);
   https.addHeader("Content-Type", "application/json");
   int code = https.PATCH(body);
+  lastPatchCode = code;
+  if (code != 200 && code != 201) {
+    Serial.println("[FIRESTORE PATCH] échec " + col + "/" + doc + " → code " + String(code));
+  }
   https.end();
   return (code == 200 || code == 201);
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// ÉCRAN OLED — état en direct (WiFi, Firebase, GPS, dernière commande)
+// ─────────────────────────────────────────────────────────────────────
+void oledSetup() {
+  oledOk = oled.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDR);
+  if (!oledOk) {
+    Serial.println("[OLED] Non détecté (adresse 0x3C) — écran désactivé, le reste continue normalement");
+    return;
+  }
+  oled.setTextColor(SSD1306_WHITE);
+  oled.setTextSize(1);
+  oled.clearDisplay();
+  oled.setCursor(0, 0);
+  oled.println("AquaBot");
+  oled.println("Demarrage...");
+  oled.display();
+}
+
+void oledUpdate() {
+  if (!oledOk) return;
+  oled.clearDisplay();
+  oled.setCursor(0, 0);
+  oled.println("AquaBot");
+
+  oled.print("WiFi: ");
+  oled.println(WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : "deconnecte");
+
+  oled.print("Firebase: ");
+  if (lastPatchCode == 200 || lastPatchCode == 201) oled.println("OK");
+  else if (lastPatchCode == 0)                      oled.println("...");
+  else                                               oled.println("echec " + String(lastPatchCode));
+
+  oled.print("GPS: ");
+  oled.println(gpsValid ? "fix" : "pas de fix");
+
+  oled.print("Cmd: ");
+  oled.println(lastCmdReceived);
+
+  oled.display();
 }
 
 // Helpers format Firestore
@@ -466,6 +534,8 @@ void pollCommands() {
   lastCmdTs = ts;
 
   Serial.println("[CMD] " + cmd);
+  lastCmdReceived = cmd;
+  oledUpdate();  // réaction immédiate sur l'écran dès qu'une action de l'app arrive
 
   // ── START ─────────────────────────────────────────────────────────
   // Refusé pendant un relevé bathymétrique (bathyState != BATHY_IDLE) : les deux partagent
@@ -870,6 +940,7 @@ void setup() {
 
   // GPS ZED-F9P + boussole (bus I2C partagé)
   Wire.begin(GPS_SDA, GPS_SCL);
+  oledSetup();
   if (!gps.begin()) {
     Serial.println("[GPS] ZED-F9P non détecté — vérifier câblage I2C");
   } else {
@@ -924,5 +995,11 @@ void loop() {
   if (now - lastTelemetry >= TELEMETRY_INTERVAL_MS) {
     lastTelemetry = now;
     if (WiFi.status() == WL_CONNECTED) sendTelemetry();
+  }
+
+  // Rafraîchissement écran OLED
+  if (now - lastOledRefresh >= OLED_REFRESH_MS) {
+    lastOledRefresh = now;
+    oledUpdate();
   }
 }
