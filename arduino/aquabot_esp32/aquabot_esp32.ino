@@ -517,7 +517,10 @@ String fsB(bool b)         { return String("{\"booleanValue\":") + (b?"true":"fa
 // ─────────────────────────────────────────────────────────────────────
 void pollCommands() {
   String raw = firestoreGet("aquabot_commands", ROBOT_ID);
-  if (raw.isEmpty()) return;
+  if (raw.isEmpty()) {
+    Serial.println("[CMD DEBUG] corps vide reçu (code GET=" + String(lastGetCode) + ")");
+    return;
+  }
 
   DynamicJsonDocument doc(8192);
   DeserializationError err = deserializeJson(doc, raw);
@@ -1007,7 +1010,7 @@ void loop() {
   if (now - lastCommandPoll >= COMMAND_POLL_MS) {
     lastCommandPoll = now;
     if (WiFi.status() == WL_CONNECTED) pollCommands();
-    else WiFi.reconnect();
+    else { Serial.println("[CMD DEBUG] WiFi non connecté, poll commandes sauté"); WiFi.reconnect(); }
   }
 
   // Envoi télémétrie
