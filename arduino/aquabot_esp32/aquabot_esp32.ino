@@ -520,20 +520,29 @@ void pollCommands() {
   if (raw.isEmpty()) return;
 
   DynamicJsonDocument doc(8192);
-  if (deserializeJson(doc, raw) != DeserializationError::Ok) return;
+  DeserializationError err = deserializeJson(doc, raw);
+  if (err != DeserializationError::Ok) {
+    Serial.println("[CMD DEBUG] JSON invalide (" + String(err.c_str()) + ") : " + raw);
+    return;
+  }
 
   JsonObject fields = doc["fields"];
-  if (fields.isNull()) return;
+  if (fields.isNull()) {
+    Serial.println("[CMD DEBUG] pas de champ 'fields' dans : " + raw);
+    return;
+  }
 
   String cmd = fields["command"]["stringValue"] | "";
   // L'API REST Firestore encode les integerValue en CHAÎNE (pas en nombre JSON brut),
   // pour ne pas perdre de précision sur les int64 côté JS — ArduinoJson ne convertit
   // jamais une chaîne en nombre automatiquement (ts valait donc toujours 0 ici, et la
   // commande était systématiquement ignorée ci-dessous, silencieusement).
-  long long ts = atoll(fields["timestamp"]["integerValue"] | "0");
+  const char* tsRaw = fields["timestamp"]["integerValue"] | "0";
+  long long ts = atoll(tsRaw);
 
   // Ignorer les vieilles commandes déjà traitées
   static long long lastCmdTs = 0;
+  Serial.println("[CMD DEBUG] cmd=" + cmd + " tsRaw=" + String(tsRaw) + " lastCmdTs=" + String((long)lastCmdTs));
   if (ts <= lastCmdTs) return;
   lastCmdTs = ts;
 
