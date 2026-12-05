@@ -438,9 +438,14 @@ int lastPatchCode = 0;  // dernier code HTTP d'écriture Firestore (télémétri
 String firestoreGet(const String& col, const String& doc) {
   WiFiClientSecure client;
   client.setInsecure();
+  // Une commande avec un long tracé peut faire plusieurs dizaines de Ko une fois récupérée —
+  // 5s (le délai HTTPClient ET le délai de lecture socket du client TLS) suffisaient pour un
+  // petit document mais coupaient la lecture en plein milieu sur un gros, donnant un JSON
+  // tronqué (erreur "IncompleteInput") silencieusement abandonné plus bas.
+  client.setTimeout(15000);
   HTTPClient https;
   https.begin(client, firestoreURL(col, doc));
-  https.setTimeout(5000);
+  https.setTimeout(15000);
   int code = https.GET();
   lastGetCode = code;
   if (code != 200) {
@@ -454,9 +459,10 @@ String firestoreGet(const String& col, const String& doc) {
 bool firestorePatch(const String& col, const String& doc, const String& body) {
   WiFiClientSecure client;
   client.setInsecure();
+  client.setTimeout(15000);
   HTTPClient https;
   https.begin(client, firestoreURL(col, doc));
-  https.setTimeout(5000);
+  https.setTimeout(15000);
   https.addHeader("Content-Type", "application/json");
   int code = https.PATCH(body);
   lastPatchCode = code;
