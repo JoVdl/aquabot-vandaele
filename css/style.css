@@ -137,6 +137,19 @@ svg { display: block; }
 }
 .mode-toggle-btn:not(.active):hover { border-color: var(--accent); color: var(--accent); }
 
+/* ---- ROBOT PRESENCE (connecté / hors ligne / jamais vu) ---- */
+.robot-presence {
+  display: flex; align-items: center; gap: 6px;
+  margin-top: 6px; font-size: 11px; color: var(--text-2);
+}
+.robot-presence-dot {
+  width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+  transition: background 0.3s, box-shadow 0.3s;
+}
+.robot-presence-unknown { background: var(--text-3); }
+.robot-presence-online  { background: var(--success); box-shadow: 0 0 6px var(--success); }
+.robot-presence-offline { background: var(--danger);  animation: ledBlink 0.8s ease-in-out infinite; }
+
 /* GPS data items */
 .data-item-gps .data-value { font-size: 11px; }
 .gps-fix { font-weight: 700; }

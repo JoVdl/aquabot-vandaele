@@ -632,6 +632,52 @@ function sendRobotCommand(cmd) {
   showToast(`Commande "${cmd}" envoyée au robot`, 'success');
 }
 
+// ── Présence du robot (connecté / hors ligne) ──────────────────────────────
+// Indépendant du mode (simulation/robot réel) et de l'étang ouvert : montre si LE robot
+// physique (identifiant fixe ROBOT_ID) envoie encore de la télémétrie en ce moment, pour que
+// l'utilisateur voie l'état réel de la liaison sans avoir à ouvrir le moniteur série.
+const ROBOT_STALE_MS = 3000; // le firmware envoie toutes les 500ms ; au-delà, on le dit hors ligne
+let _robotLastSeenAt   = null;
+let _robotPresenceData = null;
+
+function subscribeRobotPresence() {
+  updateRobotPresenceUI();
+  if (!USE_CLOUD) return;
+  window.db.collection('aquabot_telemetry').doc(ROBOT_ID).onSnapshot(doc => {
+    if (doc.exists) {
+      _robotLastSeenAt   = Date.now();
+      _robotPresenceData = doc.data();
+    }
+    updateRobotPresenceUI();
+  });
+  // Un onSnapshot ne se redéclenche pas tout seul si le robot arrête d'écrire — ce tick
+  // périodique est ce qui fait basculer l'indicateur sur « hors ligne » après coup.
+  setInterval(updateRobotPresenceUI, 1000);
+}
+
+function updateRobotPresenceUI() {
+  const dot   = document.getElementById('robotPresenceDot');
+  const label = document.getElementById('robotPresenceLabel');
+  if (!dot || !label) return;
+
+  const fresh = _robotLastSeenAt && (Date.now() - _robotLastSeenAt) < ROBOT_STALE_MS;
+  dot.className = 'robot-presence-dot ' + (
+    !_robotLastSeenAt ? 'robot-presence-unknown' :
+    fresh             ? 'robot-presence-online'  :
+                         'robot-presence-offline'
+  );
+
+  if (!_robotLastSeenAt) {
+    label.textContent = 'Aucun robot détecté';
+  } else if (fresh) {
+    const onOtherPond = _robotPresenceData?.pondId && state.pond && _robotPresenceData.pondId !== state.pond.id;
+    label.textContent = onOtherPond ? 'Robot connecté (autre étang)' : 'Robot connecté';
+  } else {
+    const secs = Math.round((Date.now() - _robotLastSeenAt) / 1000);
+    label.textContent = `Robot hors ligne (vu il y a ${secs}s)`;
+  }
+}
+
 // Écouter la télémétrie GPS du robot en temps réel
 function subscribeRobotTelemetry(pondId) {
   if (_telemetryUnsubscribe) { _telemetryUnsubscribe(); _telemetryUnsubscribe = null; }
@@ -8967,6 +9013,7 @@ function init() {
   syncParamsToDOM();
   subscribeParams();
   subscribeRobotProcurement();
+  subscribeRobotPresence();
 
   document.querySelectorAll('.nav-tab').forEach(btn => btn.addEventListener('click', () => setActiveTab(btn.dataset.tab)));
 
