@@ -527,16 +527,21 @@ void pollCommands() {
     return;
   }
 
-  DynamicJsonDocument doc(8192);
+  // Une commande "start" avec un tracé (plannedPath) de nombreuses cases peut largement
+  // dépasser quelques Ko de JSON une fois mis en forme par l'API REST Firestore (chaque case
+  // coûte ~80-100 octets avec l'emballage mapValue/fields/doubleValue) — 8192 octets était
+  // insuffisant et faisait échouer le parsing (NoMemory) sur un tracé réaliste, silencieusement
+  // ignoré ici avant l'ajout de ces logs.
+  DynamicJsonDocument doc(32768);
   DeserializationError err = deserializeJson(doc, raw);
   if (err != DeserializationError::Ok) {
-    Serial.println("[CMD DEBUG] JSON invalide (" + String(err.c_str()) + ") : " + raw);
+    Serial.println("[CMD DEBUG] JSON invalide (" + String(err.c_str()) + "), taille=" + String(raw.length()));
     return;
   }
 
   JsonObject fields = doc["fields"];
   if (fields.isNull()) {
-    Serial.println("[CMD DEBUG] pas de champ 'fields' dans : " + raw);
+    Serial.println("[CMD DEBUG] pas de champ 'fields', taille=" + String(raw.length()));
     return;
   }
 
