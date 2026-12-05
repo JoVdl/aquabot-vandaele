@@ -54,6 +54,7 @@ Adafruit_SSD1306 oled(128, 64, &Wire, -1);
 bool   oledOk           = false;
 String lastCmdReceived  = "-";
 String currentPondId    = "-";  // étang visé par la dernière commande reçue (voir pollCommands)
+bool   gpsDetected      = false; // vrai si gps.begin() a réussi au démarrage (voir setup())
 
 // ── NTRIP ─────────────────────────────────────────────────────────────
 WiFiClient ntripClient;
@@ -391,10 +392,14 @@ void handleNTRIP() {
     }
     return;
   }
-  // Transférer les données RTCM reçues vers le ZED-F9P via I2C
+  // Transférer les données RTCM reçues vers le ZED-F9P via I2C — uniquement si le GPS a été
+  // détecté au démarrage : sans lui, gps.pushRawData() tente quand même d'écrire sur le bus
+  // I2C vers une puce absente, ce qui peut bloquer longuement loop() (donc aussi le polling
+  // des commandes et l'envoi de télémétrie) en attendant un ACK qui ne vient jamais. On vide
+  // quand même le buffer du socket NTRIP pour qu'il ne se bouche pas.
   while (ntripClient.available()) {
     uint8_t b = ntripClient.read();
-    gps.pushRawData(&b, 1);
+    if (gpsDetected) gps.pushRawData(&b, 1);
   }
 }
 
@@ -495,7 +500,7 @@ void oledUpdate() {
   oled.print(" rx:");   oled.println(lastGetCode);
 
   oled.print("GPS: ");
-  oled.println(gpsValid ? "fix" : "pas de fix");
+  oled.println(!gpsDetected ? "absent" : (gpsValid ? "fix" : "pas de fix"));
 
   oled.print("Cmd: ");
   oled.println(lastCmdReceived);
@@ -965,7 +970,9 @@ void setup() {
   oledSetup();
   if (!gps.begin()) {
     Serial.println("[GPS] ZED-F9P non détecté — vérifier câblage I2C");
+    gpsDetected = false;
   } else {
+    gpsDetected = true;
     gps.setI2COutput(COM_TYPE_UBX);
     gps.setNavigationFrequency(GPS_FREQ);
     gps.setAutoPVT(true);
