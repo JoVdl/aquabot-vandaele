@@ -609,10 +609,15 @@ function sendRobotCommand(cmd) {
     timestamp: Date.now(),
   };
   if (cmd === 'start' && state.plannedPath.length) {
-    doc.plannedPath = state.plannedPath.map(idx => {
+    // Encodage compact ("x,y;x,y;...") plutôt qu'un tableau Firestore de maps imbriquées :
+    // un tracé de quelques centaines de cases dépassait 60 Ko une fois mis en forme par
+    // l'API REST Firestore (~100 octets/case avec l'emballage mapValue/fields/doubleValue),
+    // ce qui dépassait le délai de téléchargement et le buffer JSON côté ESP32 — silencieusement
+    // abandonné. Cette forme ne coûte qu'une quinzaine d'octets par case.
+    doc.pathCompact = state.plannedPath.map(idx => {
       const c = state.cells[idx];
-      return { x: c.cx, y: c.cy };
-    });
+      return c.cx.toFixed(3) + ',' + c.cy.toFixed(3);
+    }).join(';');
     doc.pumpTime         = params.pumpTime;
     doc.waterDepth       = params.waterDepth;
     doc.mudDepth         = params.mudDepth;

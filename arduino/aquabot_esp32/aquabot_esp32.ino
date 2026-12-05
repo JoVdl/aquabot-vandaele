@@ -584,14 +584,25 @@ void pollCommands() {
     originLng    = fields["originLng"]["doubleValue"] | 0.0;
     originLoaded = (originLat != 0 || originLng != 0);
 
-    // Parcours planifié
+    // Parcours planifié — encodé en chaîne compacte "x,y;x,y;..." côté app (voir
+    // sendRobotCommand() dans js/app.js) plutôt qu'en tableau Firestore de maps imbriquées :
+    // un tracé de quelques centaines de cases dépassait 60 Ko sous cette dernière forme, ce qui
+    // dépassait le délai de téléchargement ET le buffer JSON côté ESP32.
     plannedPath.clear();
-    JsonArray path = fields["plannedPath"]["arrayValue"]["values"];
-    for (JsonVariant v : path) {
-      Vec2 p;
-      p.x = v["mapValue"]["fields"]["x"]["doubleValue"] | 0.0f;
-      p.y = v["mapValue"]["fields"]["y"]["doubleValue"] | 0.0f;
-      plannedPath.push_back(p);
+    String pathStr = fields["pathCompact"]["stringValue"] | "";
+    int pos = 0;
+    while (pos < (int)pathStr.length()) {
+      int sep = pathStr.indexOf(';', pos);
+      String pair = (sep == -1) ? pathStr.substring(pos) : pathStr.substring(pos, sep);
+      int comma = pair.indexOf(',');
+      if (comma > 0) {
+        Vec2 p;
+        p.x = pair.substring(0, comma).toFloat();
+        p.y = pair.substring(comma + 1).toFloat();
+        plannedPath.push_back(p);
+      }
+      if (sep == -1) break;
+      pos = sep + 1;
     }
 
     // Paramètres
@@ -645,13 +656,24 @@ void pollCommands() {
     originLng    = fields["originLng"]["doubleValue"] | 0.0;
     originLoaded = (originLat != 0 || originLng != 0);
 
+    // Même encodage compact "x,y;x,y;..." que plannedPath (voir le commentaire sur START
+    // ci-dessus) — pas encore envoyé par l'app actuellement (fonctionnalité sonde bathymétrique
+    // pas encore câblée côté UI), mais prêt pour quand elle le sera.
     bathyPath.clear();
-    JsonArray path = fields["bathyPath"]["arrayValue"]["values"];
-    for (JsonVariant v : path) {
-      Vec2 p;
-      p.x = v["mapValue"]["fields"]["x"]["doubleValue"] | 0.0f;
-      p.y = v["mapValue"]["fields"]["y"]["doubleValue"] | 0.0f;
-      bathyPath.push_back(p);
+    String bathyPathStr = fields["bathyPathCompact"]["stringValue"] | "";
+    int bpos = 0;
+    while (bpos < (int)bathyPathStr.length()) {
+      int sep = bathyPathStr.indexOf(';', bpos);
+      String pair = (sep == -1) ? bathyPathStr.substring(bpos) : bathyPathStr.substring(bpos, sep);
+      int comma = pair.indexOf(',');
+      if (comma > 0) {
+        Vec2 p;
+        p.x = pair.substring(0, comma).toFloat();
+        p.y = pair.substring(comma + 1).toFloat();
+        bathyPath.push_back(p);
+      }
+      if (sep == -1) break;
+      bpos = sep + 1;
     }
     p_bathyDescentSpeed = fields["bathyDescentSpeed"]["doubleValue"] | 0.05f;
     p_bathyAscentSpeed  = fields["bathyAscentSpeed"]["doubleValue"]  | 0.08f;
