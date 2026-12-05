@@ -996,6 +996,14 @@ void loop() {
   float dt = constrain((now - lastTick) / 1000.0f, 0.0f, 0.2f);
   lastTick = now;
 
+  // Pouls de la boucle — pour vérifier qu'elle tourne à la vitesse attendue et repérer un
+  // éventuel blocage long dans une des étapes ci-dessous (GPS/boussole/NTRIP notamment).
+  static unsigned long lastHeartbeat = 0;
+  if (now - lastHeartbeat >= 1000) {
+    lastHeartbeat = now;
+    Serial.println("[LOOP] t=" + String(now) + " dt=" + String(dt, 3));
+  }
+
   // Corrections RTK → GPS
   handleNTRIP();
 
