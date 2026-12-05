@@ -53,6 +53,7 @@ QMC5883LCompass compass;
 Adafruit_SSD1306 oled(128, 64, &Wire, -1);
 bool   oledOk           = false;
 String lastCmdReceived  = "-";
+String currentPondId    = "-";  // étang visé par la dernière commande reçue (voir pollCommands)
 
 // ── NTRIP ─────────────────────────────────────────────────────────────
 WiFiClient ntripClient;
@@ -488,16 +489,19 @@ void oledUpdate() {
   oled.print("WiFi: ");
   oled.println(WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : "deconnecte");
 
-  oled.print("Firebase: ");
-  if (lastPatchCode == 200 || lastPatchCode == 201) oled.println("OK");
-  else if (lastPatchCode == 0)                      oled.println("...");
-  else                                               oled.println("echec " + String(lastPatchCode));
+  // tx = écriture télémétrie, rx = lecture commandes — codes HTTP bruts (200/201 = OK,
+  // 0 = pas encore tenté, tout le reste = vraie erreur, ex. 404 = étang/robot introuvable)
+  oled.print("FB tx:"); oled.print(lastPatchCode);
+  oled.print(" rx:");   oled.println(lastGetCode);
 
   oled.print("GPS: ");
   oled.println(gpsValid ? "fix" : "pas de fix");
 
   oled.print("Cmd: ");
   oled.println(lastCmdReceived);
+
+  oled.print("Etang: ");
+  oled.println(currentPondId);
 
   oled.display();
 }
@@ -512,7 +516,7 @@ String fsB(bool b)         { return String("{\"booleanValue\":") + (b?"true":"fa
 // LECTURE DES COMMANDES
 // ─────────────────────────────────────────────────────────────────────
 void pollCommands() {
-  String raw = firestoreGet("aquabot_commands", POND_ID);
+  String raw = firestoreGet("aquabot_commands", ROBOT_ID);
   if (raw.isEmpty()) return;
 
   DynamicJsonDocument doc(8192);
@@ -535,6 +539,11 @@ void pollCommands() {
 
   Serial.println("[CMD] " + cmd);
   lastCmdReceived = cmd;
+  // L'app transmet l'étang visé dans chaque commande — on le retient pour router la télémétrie
+  // vers le bon étang (aquabot_telemetry porte aussi cet id, voir sendTelemetry()), sans jamais
+  // avoir besoin de coder un étang en dur ici.
+  String pondIdField = fields["pondId"]["stringValue"] | "";
+  if (pondIdField.length()) currentPondId = pondIdField;
   oledUpdate();  // réaction immédiate sur l'écran dès qu'une action de l'app arrive
 
   // ── START ─────────────────────────────────────────────────────────
@@ -708,10 +717,11 @@ void sendTelemetry() {
     "\"bathyCellIdx\":"     + fsI(bathyCurrentIdx)       + ","
     "\"bathyWaterDepth\":"  + fsD(bathyWaterDepth)       + ","
     "\"bathyMudDepth\":"    + fsD(bathyMudDepth)         + ","
+    "\"pondId\":"        + fsS(currentPondId) + ","
     "\"timestamp\":"     + fsI((int)(millis() / 1000)) +
     "}}";
 
-  firestorePatch("aquabot_telemetry", POND_ID, body);
+  firestorePatch("aquabot_telemetry", ROBOT_ID, body);
 }
 
 // Puissance instantanée estimée (W), même modèle que computeInstantPowerBreakdown() côté JS —

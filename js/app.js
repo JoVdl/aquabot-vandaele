@@ -5,6 +5,12 @@
 // ============================================================
 const USE_CLOUD = typeof window !== 'undefined' && !!window.db;
 
+// Identifiant fixe du robot physique (un seul robot existe) — les commandes et la télémétrie
+// sont rangées sous cet identifiant constant, PAS sous celui de l'étang actif, pour que le
+// robot n'ait jamais besoin d'être reconfiguré quand on change d'étang ou qu'on en crée un
+// nouveau : l'étang visé est transmis dans le contenu de la commande (voir sendRobotCommand).
+const ROBOT_ID = 'robot1';
+
 // Identifiant unique de cet onglet, stable à travers une actualisation de page (sessionStorage,
 // pas un simple random réinitialisé à chaque chargement) — sert à savoir qui calcule
 // actuellement la simulation (voir claimSimOwnership ci-dessous). Un seul « cerveau » actif à
@@ -597,6 +603,7 @@ function sendRobotCommand(cmd) {
   if (!USE_CLOUD || !state.pond) return;
   const doc = {
     command:   cmd,
+    pondId:    state.pond.id,
     originLat: state.pond.origin?.lat || 0,
     originLng: state.pond.origin?.lng || 0,
     timestamp: Date.now(),
@@ -614,7 +621,7 @@ function sendRobotCommand(cmd) {
     doc.miniCycles       = params.miniCycles;
     doc.pumpFlow         = params.pumpFlow;
   }
-  window.db.collection('aquabot_commands').doc(state.pond.id)
+  window.db.collection('aquabot_commands').doc(ROBOT_ID)
     .set(doc)
     .catch(e => reportFirestoreError(e, 'Robot command error'));
   showToast(`Commande "${cmd}" envoyée au robot`, 'success');
@@ -624,10 +631,13 @@ function sendRobotCommand(cmd) {
 function subscribeRobotTelemetry(pondId) {
   if (_telemetryUnsubscribe) { _telemetryUnsubscribe(); _telemetryUnsubscribe = null; }
   if (!USE_CLOUD) return;
-  _telemetryUnsubscribe = window.db.collection('aquabot_telemetry').doc(pondId)
+  _telemetryUnsubscribe = window.db.collection('aquabot_telemetry').doc(ROBOT_ID)
     .onSnapshot(doc => {
       if (!doc.exists) return;
       const t = doc.data();
+      // Le robot (unique) peut travailler sur un autre étang que celui actuellement ouvert
+      // dans cet onglet — on ignore alors sa télémétrie pour ne pas mélanger les données.
+      if (t.pondId && t.pondId !== pondId) return;
 
       // Position robot depuis GPS réel — un fix invalide (pas de RTK, cold start sur un nouvel
       // étang) ne doit jamais remplacer la dernière position connue par du NaN (voir finiteOr).

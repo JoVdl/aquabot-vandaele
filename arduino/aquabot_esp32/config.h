@@ -8,8 +8,11 @@
 #define FIREBASE_API_KEY  "AIzaSyAjPotBmK9IQ-HDoqwI0BoYggZrKsxHRxY"
 #define FIREBASE_PROJECT  "aquabot-vandaele"
 
-// ID de l'étang actif — récupérer depuis l'app (affiché dans l'URL ou les logs)
-#define POND_ID  "1778778441776"
+// Identifiant fixe du robot (un seul robot existe) — NE PAS mettre l'ID d'un étang ici.
+// Commandes et télémétrie sont rangées sous cet identifiant constant côté Firestore ; l'étang
+// visé est transmis dans le contenu de chaque commande et suivi dynamiquement (voir
+// currentPondId dans aquabot_esp32.ino). Doit rester identique à ROBOT_ID dans js/app.js.
+#define ROBOT_ID  "robot1"
 
 // ── NTRIP Centipède (corrections RTK via internet) ────────────────────
 #define NTRIP_HOST        "caster.centipede.fr"
