@@ -637,8 +637,15 @@ function sendRobotCommand(cmd) {
 // physique (identifiant fixe ROBOT_ID) envoie encore de la télémétrie en ce moment, pour que
 // l'utilisateur voie l'état réel de la liaison sans avoir à ouvrir le moniteur série.
 const ROBOT_STALE_MS = 3000; // le firmware envoie toutes les 500ms ; au-delà, on le dit hors ligne
+const ROBOT_STATE_LABELS = {
+  moving:  'en déplacement',
+  pumping: 'curage en cours',
+  paused:  'en pause',
+  stopped: 'à l’arrêt',
+};
 let _robotLastSeenAt   = null;
 let _robotPresenceData = null;
+let _robotWasFresh     = null; // null = pas encore su, pour ne pas alerter dès le premier chargement
 
 function subscribeRobotPresence() {
   updateRobotPresenceUI();
@@ -651,31 +658,59 @@ function subscribeRobotPresence() {
     updateRobotPresenceUI();
   });
   // Un onSnapshot ne se redéclenche pas tout seul si le robot arrête d'écrire — ce tick
-  // périodique est ce qui fait basculer l'indicateur sur « hors ligne » après coup.
+  // périodique est ce qui fait basculer l'indicateur sur « hors ligne » après coup, et qui
+  // détecte la transition pour l'alerte ci-dessous.
   setInterval(updateRobotPresenceUI, 1000);
 }
 
 function updateRobotPresenceUI() {
-  const dot   = document.getElementById('robotPresenceDot');
-  const label = document.getElementById('robotPresenceLabel');
+  const dot     = document.getElementById('robotPresenceDot');
+  const label   = document.getElementById('robotPresenceLabel');
+  const details = document.getElementById('robotPresenceDetails');
   if (!dot || !label) return;
 
   const fresh = _robotLastSeenAt && (Date.now() - _robotLastSeenAt) < ROBOT_STALE_MS;
+  const t = _robotPresenceData;
   dot.className = 'robot-presence-dot ' + (
     !_robotLastSeenAt ? 'robot-presence-unknown' :
     fresh             ? 'robot-presence-online'  :
                          'robot-presence-offline'
   );
 
+  // Alerte si la liaison tombe pendant qu'un travail était en cours — c'est le cas qui compte
+  // vraiment (un robot à l'arrêt qui se déconnecte n'a rien d'urgent).
+  if (_robotWasFresh === true && !fresh && (t?.robotState === 'moving' || t?.robotState === 'pumping')) {
+    showToast('⚠ Le robot a perdu la liaison pendant un curage en cours', 'error');
+  }
+  _robotWasFresh = fresh;
+
   if (!_robotLastSeenAt) {
     label.textContent = 'Aucun robot détecté';
   } else if (fresh) {
-    const onOtherPond = _robotPresenceData?.pondId && state.pond && _robotPresenceData.pondId !== state.pond.id;
+    const onOtherPond = t?.pondId && state.pond && t.pondId !== state.pond.id;
     label.textContent = onOtherPond ? 'Robot connecté (autre étang)' : 'Robot connecté';
   } else {
     const secs = Math.round((Date.now() - _robotLastSeenAt) / 1000);
     label.textContent = `Robot hors ligne (vu il y a ${secs}s)`;
   }
+
+  if (details) details.innerHTML = (fresh && t) ? robotPresenceDetailsHTML(t) : '';
+}
+
+function robotPresenceDetailsHTML(t) {
+  const lines = [];
+  if (Number.isFinite(t.lat) && Number.isFinite(t.lng) && (t.lat || t.lng)) {
+    lines.push(`📍 ${t.lat.toFixed(6)}, ${t.lng.toFixed(6)}`
+      + (t.fixLabel ? ` · ${t.fixLabel}` : '')
+      + (t.accuracy !== undefined ? ` (±${(t.accuracy * 100).toFixed(0)} cm)` : ''));
+  }
+  const pond = t.pondId ? state.ponds.find(p => p.id === t.pondId) : null;
+  lines.push(`🤖 ${ROBOT_STATE_LABELS[t.robotState] || t.robotState || '—'}`
+    + (pond ? ` · étang « ${pond.name} »` : ''));
+  if (t.currentCellIdx) lines.push(`🧩 Case ${t.currentCellIdx}`);
+  if (t.energyWh !== undefined) lines.push(`⚡ ${t.energyWh.toFixed(0)} Wh consommés`);
+  if (t.volumePumped !== undefined && t.volumePumped > 0) lines.push(`💧 ${t.volumePumped.toFixed(0)} L pompés`);
+  return lines.map(l => `<div>${l}</div>`).join('');
 }
 
 // Écouter la télémétrie GPS du robot en temps réel

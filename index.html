@@ -12,7 +12,7 @@
       document.documentElement.setAttribute('data-theme', theme);
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=124">
+  <link rel="stylesheet" href="css/style.css?v=125">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
   <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" crossorigin=""/>
 </head>
@@ -33,7 +33,7 @@
         <span class="logo-title">AquaBot <span class="logo-company">Vandaele</span></span>
         <!-- Numéro de version — à incrémenter de 1 à chaque push vers main (voir CLAUDE.md),
              pour que l'utilisateur voie en un coup d'œil si son appareil a la dernière version. -->
-        <span class="logo-version" id="appVersion">v124</span>
+        <span class="logo-version" id="appVersion">v125</span>
       </div>
     </div>
     <div class="header-status">
@@ -296,6 +296,7 @@
                 <div class="robot-presence-dot robot-presence-unknown" id="robotPresenceDot"></div>
                 <span id="robotPresenceLabel">Recherche du robot…</span>
               </div>
+              <div class="robot-presence-details" id="robotPresenceDetails"></div>
               <div id="speedControlCard">
                 <div class="speed-control rail-speed">
                   <div class="speed-header">
@@ -1015,6 +1016,6 @@
     window.db = firebase.firestore();
   } catch(e) { console.warn("Firebase init failed:", e.message); }
 </script>
-<script src="js/app.js?v=124"></script>
+<script src="js/app.js?v=125"></script>
 </body>
 </html>
