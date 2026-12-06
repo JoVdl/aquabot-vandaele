@@ -682,32 +682,29 @@ function updateRobotPresenceUI() {
   }
   _robotWasFresh = fresh;
 
-  let shortLabel, longLabel;
+  let longLabel;
   if (!_robotLastSeenAt) {
-    shortLabel = 'Robot —';
-    longLabel  = 'Aucun robot détecté';
+    longLabel = 'Aucun robot détecté';
   } else if (fresh) {
     const onOtherPond = t?.pondId && state.pond && t.pondId !== state.pond.id;
-    shortLabel = 'Robot connecté';
-    longLabel  = onOtherPond ? 'Robot connecté (autre étang)' : 'Robot connecté';
+    longLabel = onOtherPond ? 'Robot connecté (autre étang)' : 'Robot connecté';
   } else {
     const secs = Math.round((Date.now() - _robotLastSeenAt) / 1000);
-    shortLabel = 'Robot hors ligne';
-    longLabel  = `Robot hors ligne (vu il y a ${secs}s)`;
+    longLabel = `Robot hors ligne (vu il y a ${secs}s)`;
   }
 
-  // Pastille repliée dans le popover Mode (détails) + pastille toujours visible dans l'en-tête
-  for (const [dotId, labelId, text] of [
-    ['robotPresenceDot', 'robotPresenceLabel', longLabel],
-    ['headerRobotDot',   'headerRobotLabel',   shortLabel],
+  // Pastille repliée dans le popover Mode + widget flottant toujours visible sur la carte
+  // (voir robotStatusWidget dans index.html) — les deux affichent le même niveau de détail.
+  for (const [dotId, labelId, detailsId] of [
+    ['robotPresenceDot', 'robotPresenceLabel', 'robotPresenceDetails'],
+    ['dashRobotDot',     'dashRobotLabel',     'dashRobotDetails'],
   ]) {
     const dot = document.getElementById(dotId), label = document.getElementById(labelId);
-    if (dot)   dot.className = 'robot-presence-dot ' + dotClass;
-    if (label) label.textContent = text;
+    const details = document.getElementById(detailsId);
+    if (dot)     dot.className = 'robot-presence-dot ' + dotClass;
+    if (label)   label.textContent = longLabel;
+    if (details) details.innerHTML = (fresh && t) ? robotPresenceDetailsHTML(t) : '';
   }
-
-  const details = document.getElementById('robotPresenceDetails');
-  if (details) details.innerHTML = (fresh && t) ? robotPresenceDetailsHTML(t) : '';
 
   _updateRobotRealGhostMarker(fresh, t);
 }
@@ -6006,7 +6003,10 @@ async function startSimulation() {
       state.plannedPath = path;
       renderAllPondCanvases();
     }
-    sendRobotCommand('start');
+    // Le firmware refuse "start" tant que le robot n'est pas IDLE/DONE — envoyé alors que l'état
+    // réel était encore "paused" (reprise), la commande était silencieusement ignorée et le
+    // robot restait en pause, sans que l'app ne le signale (voir le mode popover/badge d'en-tête).
+    sendRobotCommand(isResume ? 'resume' : 'start');
     return;
   }
   if (!isResume) {
@@ -8175,6 +8175,15 @@ function toggleSectionWidget(force) {
   const toggleBtn = document.getElementById('sectionWidgetToggle');
   if (toggleBtn) toggleBtn.textContent = collapsed ? '+' : '−';
   if (!collapsed) { resizeSectionCanvas(); renderSectionCanvas(); }
+}
+
+function toggleRobotStatusWidget(force) {
+  const widget = document.getElementById('robotStatusWidget');
+  if (!widget) return;
+  const collapsed = force !== undefined ? force : !widget.classList.contains('collapsed');
+  widget.classList.toggle('collapsed', collapsed);
+  const toggleBtn = document.getElementById('robotStatusWidgetToggle');
+  if (toggleBtn) toggleBtn.textContent = collapsed ? '+' : '−';
 }
 
 // ============================================================

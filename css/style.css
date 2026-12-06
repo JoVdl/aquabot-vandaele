@@ -156,14 +156,6 @@ svg { display: block; }
 }
 .robot-presence-details:empty { display: none; }
 
-/* Pastille robot toujours visible dans l'en-tête (pas besoin d'ouvrir le popover Mode) */
-.robot-header-status {
-  display: flex; align-items: center; gap: 5px;
-  background: none; border: none; cursor: pointer; padding: 0;
-  font: inherit; color: var(--text-2); font-size: 12px;
-}
-.robot-header-status:hover .robot-header-label { color: var(--accent); }
-
 /* Marqueur de position réelle du robot sur la carte, visible même en mode Simulation */
 .robot-ghost-marker {
   width: 26px; height: 26px; border-radius: 50%;
@@ -435,6 +427,10 @@ svg { display: block; }
   box-shadow: var(--shadow-card);
   overflow: hidden;
 }
+/* Même carte que Coupe verticale, côté opposé (gauche) */
+.robot-status-widget { left: 10px; right: auto; width: 180px; }
+.robot-status-widget .robot-presence { margin-top: 0; }
+.robot-status-widget .robot-presence-details { padding-left: 14px; }
 .section-widget-header {
   display: flex; align-items: center; justify-content: space-between; gap: 6px;
   padding: 6px 9px; cursor: pointer;

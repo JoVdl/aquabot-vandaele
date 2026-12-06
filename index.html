@@ -12,7 +12,7 @@
       document.documentElement.setAttribute('data-theme', theme);
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=126">
+  <link rel="stylesheet" href="css/style.css?v=127">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
   <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" crossorigin=""/>
 </head>
@@ -33,7 +33,7 @@
         <span class="logo-title">AquaBot <span class="logo-company">Vandaele</span></span>
         <!-- Numéro de version — à incrémenter de 1 à chaque push vers main (voir CLAUDE.md),
              pour que l'utilisateur voie en un coup d'œil si son appareil a la dernière version. -->
-        <span class="logo-version" id="appVersion">v126</span>
+        <span class="logo-version" id="appVersion">v127</span>
       </div>
     </div>
     <div class="header-status">
@@ -42,10 +42,6 @@
     </div>
     <div class="header-right">
       <div id="cloudStatus" class="cloud-status cloud-offline" title="Mode local"></div>
-      <button class="robot-header-status" id="robotHeaderStatus" onclick="toggleModePopover(true)" title="Voir l'état détaillé du robot">
-        <div class="robot-presence-dot robot-presence-unknown" id="headerRobotDot"></div>
-        <span id="headerRobotLabel" class="robot-header-label">Robot —</span>
-      </button>
       <div class="led-wrap">
         <div id="ledIndicator" class="led led-blue"></div>
         <span id="ledLabel" class="led-label">Simulation</span>
@@ -121,6 +117,22 @@
               <button class="btn btn-ghost btn-sm" onclick="fitPond()">⊡</button>
               <button class="zoom-btn-inline" onclick="zoomIn()">+</button>
               <button class="zoom-btn-inline" onclick="zoomOut()">−</button>
+            </div>
+
+            <!-- État du robot : mini-widget flottant sur la carte, repliable, visible quel
+                 que soit l'onglet/mode (pas seulement en mode Robot réel) -->
+            <div class="section-widget robot-status-widget" id="robotStatusWidget">
+              <div class="section-widget-header" onclick="toggleRobotStatusWidget()">
+                <span>Robot</span>
+                <button class="section-widget-toggle" id="robotStatusWidgetToggle">−</button>
+              </div>
+              <div class="section-widget-body" id="robotStatusWidgetBody">
+                <div class="robot-presence" id="dashRobotPresence">
+                  <div class="robot-presence-dot robot-presence-unknown" id="dashRobotDot"></div>
+                  <span id="dashRobotLabel">Recherche du robot…</span>
+                </div>
+                <div class="robot-presence-details" id="dashRobotDetails"></div>
+              </div>
             </div>
 
             <!-- Coupe verticale : mini-widget flottant sur la carte, repliable -->
@@ -1020,6 +1032,6 @@
     window.db = firebase.firestore();
   } catch(e) { console.warn("Firebase init failed:", e.message); }
 </script>
-<script src="js/app.js?v=126"></script>
+<script src="js/app.js?v=127"></script>
 </body>
 </html>

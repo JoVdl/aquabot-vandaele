@@ -499,7 +499,8 @@ void oledUpdate() {
   if (!oledOk) return;
   oled.clearDisplay();
   oled.setCursor(0, 0);
-  oled.println("AquaBot");
+  // Pas de ligne de titre décorative ici : à 8 lignes de texte (taille 1 = 8px/ligne), l'écran
+  // 128x64 est déjà plein — chaque ligne compte.
 
   oled.print("WiFi: ");
   oled.println(WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : "deconnecte");
@@ -517,6 +518,22 @@ void oledUpdate() {
 
   oled.print("Cmd: ");
   oled.println(lastCmdReceived);
+
+  // État RÉEL du robot — distinct de "Cmd" ci-dessus : une commande peut être reçue sans
+  // rien changer si elle ne s'applique pas à l'état courant (ex. "start" envoyé alors que le
+  // robot est encore STATE_PAUSED — refusé par le firmware, voir pollCommands — auquel cas
+  // "Cmd" affiche "start" mais l'état réel reste "paused", d'où cette ligne séparée).
+  oled.print("Etat: ");
+  switch (robotState) {
+    case STATE_IDLE:       oled.println("idle");    break;
+    case STATE_MOVING:     oled.println("moving");  break;
+    case STATE_DESCENDING:
+    case STATE_PUMPING:
+    case STATE_ASCENDING:  oled.println("pumping"); break;
+    case STATE_PAUSED:     oled.println("paused");  break;
+    case STATE_DONE:       oled.println("done");    break;
+    default:               oled.println("?");       break;
+  }
 
   oled.print("Etang: ");
   oled.println(currentPondId);
