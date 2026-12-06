@@ -52,8 +52,8 @@ QMC5883LCompass compass;
 #define OLED_I2C_ADDR 0x3C
 Adafruit_SSD1306 oled(128, 64, &Wire, -1);
 bool   oledOk           = false;
-String lastCmdReceived  = "-";
 String currentPondId    = "-";  // étang visé par la dernière commande reçue (voir pollCommands)
+String currentPondName  = "-";  // nom lisible du même étang, pour l'écran (voir pollCommands)
 bool   gpsDetected      = false; // vrai si gps.begin() a réussi au démarrage (voir setup())
 
 // ── NTRIP ─────────────────────────────────────────────────────────────
@@ -565,33 +565,41 @@ void oledUpdate() {
   oled.print("FB tx:"); oled.print(lastPatchCode);
   oled.print(" rx:");   oled.println(lastGetCode);
 
-  oled.print("GPS: ");
-  oled.println(!gpsDetected ? "absent" : (gpsValid ? "fix" : "pas de fix"));
+  // GPS + boussole sur une seule ligne pour laisser la place aux infos de progression
+  // ci-dessous (écran déjà plein à 7 lignes de texte sur 64px de haut).
+  oled.print("GPS:");
+  oled.print(!gpsDetected ? "absent" : (gpsValid ? "fix" : "---"));
+  oled.print(" Bou:");
+  oled.println(compassReady ? "ok" : "non");
 
-  oled.print("Boussole: ");
-  oled.println(compassReady ? "ok" : "absente");
-
-  oled.print("Cmd: ");
-  oled.println(lastCmdReceived);
-
-  // État RÉEL du robot — distinct de "Cmd" ci-dessus : une commande peut être reçue sans
-  // rien changer si elle ne s'applique pas à l'état courant (ex. "start" envoyé alors que le
-  // robot est encore STATE_PAUSED — refusé par le firmware, voir pollCommands — auquel cas
-  // "Cmd" affiche "start" mais l'état réel reste "paused", d'où cette ligne séparée).
+  // État RÉEL du robot (pas la dernière commande reçue, qui peut être un no-op — ex. "start"
+  // envoyé alors que le robot est encore STATE_PAUSED, refusé par pollCommands : l'état réel
+  // resterait "paused" malgré la commande "start" reçue).
   oled.print("Etat: ");
   switch (robotState) {
     case STATE_IDLE:       oled.println("idle");    break;
-    case STATE_MOVING:     oled.println("moving");  break;
+    case STATE_MOVING:     oled.println("deplace."); break;
     case STATE_DESCENDING:
     case STATE_PUMPING:
-    case STATE_ASCENDING:  oled.println("pumping"); break;
-    case STATE_PAUSED:     oled.println("paused");  break;
-    case STATE_DONE:       oled.println("done");    break;
+    case STATE_ASCENDING:  oled.println("pompage"); break;
+    case STATE_PAUSED:     oled.println("pause");   break;
+    case STATE_DONE:       oled.println("termine"); break;
     default:               oled.println("?");       break;
   }
 
-  oled.print("Etang: ");
-  oled.println(currentPondId);
+  // Nom de l'étang (tronqué si besoin — l'écran est large de 21 caractères environ à cette
+  // taille de police, et un texte trop long reviendrait à la ligne, décalant tout en dessous).
+  oled.print("Etang:");
+  String pn = currentPondName;
+  if (pn.length() > 14) pn = pn.substring(0, 13) + ".";
+  oled.println(pn);
+
+  if (!plannedPath.empty()) {
+    oled.print("Case: "); oled.print(currentCellIdx + 1);
+    oled.print("/");      oled.println((int)plannedPath.size());
+  }
+
+  oled.print("Cap: "); oled.print((int)currentHeading); oled.println((char)248); // ° (police CP437 par défaut)
 
   oled.display();
 }
@@ -645,12 +653,13 @@ void pollCommands() {
   lastCmdTs = ts;
 
   Serial.println("[CMD] " + cmd);
-  lastCmdReceived = cmd;
   // L'app transmet l'étang visé dans chaque commande — on le retient pour router la télémétrie
   // vers le bon étang (aquabot_telemetry porte aussi cet id, voir sendTelemetry()), sans jamais
   // avoir besoin de coder un étang en dur ici.
   String pondIdField = fields["pondId"]["stringValue"] | "";
   if (pondIdField.length()) currentPondId = pondIdField;
+  String pondNameField = fields["pondName"]["stringValue"] | "";
+  if (pondNameField.length()) currentPondName = pondNameField;
   oledUpdate();  // réaction immédiate sur l'écran dès qu'une action de l'app arrive
 
   // ── START ─────────────────────────────────────────────────────────

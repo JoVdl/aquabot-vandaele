@@ -605,6 +605,7 @@ function sendRobotCommand(cmd) {
   const doc = {
     command:   cmd,
     pondId:    state.pond.id,
+    pondName:  state.pond.name || '',
     originLat: state.pond.origin?.lat || 0,
     originLng: state.pond.origin?.lng || 0,
     timestamp: Date.now(),
