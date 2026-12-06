@@ -123,6 +123,13 @@ int    fixType     = 0;
 int    carrierType = 0;   // 0=no RTK, 1=float, 2=fixed
 bool   gpsValid    = false;
 
+// ── Position de secours par géolocalisation WiFi (voir wifiGeolocate()) ─
+double fallbackLat = 0, fallbackLng = 0;
+float  fallbackAccuracy  = 0;
+bool   fallbackValid     = false;
+unsigned long lastWifiGeolocate = 0;
+#define WIFI_GEOLOCATE_INTERVAL_MS 60000
+
 // ── Boussole ──────────────────────────────────────────────────────────
 float currentHeading = 0;  // degrés, 0 = Nord — cap courant du robot
 bool  compassReady   = false;
@@ -425,6 +432,54 @@ void readGPS() {
   if (gpsValid) {
     currentPos = gpsToLocal(gpsLat, gpsLng);
   }
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// GÉOLOCALISATION WIFI DE SECOURS (Mozilla Location Service) — uniquement tant que le GPS
+// n'a pas de vrai fix, pour donner une position RÉELLE (pas celle de l'étang, pas une valeur
+// codée en dur) même sans récepteur GPS branché. Précision de l'ordre de la centaine de
+// mètres en zone bien cartographiée, pouvant échouer en zone rurale isolée — toujours
+// transmise à l'app comme "approximative" (voir fixLabel dans sendTelemetry()), jamais
+// confondue avec un vrai fix RTK.
+// ─────────────────────────────────────────────────────────────────────
+void wifiGeolocate() {
+  int n = WiFi.scanNetworks();
+  if (n <= 0) { WiFi.scanDelete(); return; }
+
+  String body = "{\"wifiAccessPoints\":[";
+  int used = 0;
+  for (int i = 0; i < n && used < 10; i++) {
+    if (used > 0) body += ",";
+    body += "{\"macAddress\":\"" + WiFi.BSSIDstr(i) + "\",\"signalStrength\":" + String(WiFi.RSSI(i)) + "}";
+    used++;
+  }
+  body += "]}";
+  WiFi.scanDelete();
+  if (used == 0) return;
+
+  WiFiClientSecure client;
+  client.setInsecure();
+  client.setTimeout(15000);
+  HTTPClient https;
+  https.begin(client, "https://location.services.mozilla.com/v1/geolocate?key=" MLS_API_KEY);
+  https.setTimeout(15000);
+  https.addHeader("Content-Type", "application/json");
+  int code = https.POST(body);
+  if (code == 200) {
+    String resp = https.getString();
+    DynamicJsonDocument doc(1024);
+    if (deserializeJson(doc, resp) == DeserializationError::Ok && doc.containsKey("location")) {
+      fallbackLat      = doc["location"]["lat"];
+      fallbackLng      = doc["location"]["lng"];
+      fallbackAccuracy = doc["accuracy"] | 0.0f;
+      fallbackValid    = true;
+      Serial.println("[WIFI-GEOLOC] " + String(fallbackLat, 6) + ", " + String(fallbackLng, 6)
+                    + " (±" + String(fallbackAccuracy, 0) + "m)");
+    }
+  } else {
+    Serial.println("[WIFI-GEOLOC] échec → code " + String(code));
+  }
+  https.end();
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -756,21 +811,28 @@ void sendTelemetry() {
     default:               bathyStateStr = "idle";       break;
   }
 
-  // Fix type lisible
+  // Fix type lisible — en l'absence de vrai fix GPS, on retombe sur la position de secours
+  // géolocalisée par WiFi si on en a une (voir wifiGeolocate()), clairement marquée comme
+  // approximative pour ne jamais être confondue avec un vrai fix RTK/GPS.
   String fixStr = "Pas de fix";
   if (carrierType == 2)    fixStr = "RTK Fixé";
   else if (carrierType == 1) fixStr = "RTK Flottant";
   else if (fixType >= 3)   fixStr = "GPS 3D";
+  else if (fallbackValid)  fixStr = "Position approx. (WiFi)";
+
+  double  reportLat = gpsValid ? gpsLat : (fallbackValid ? fallbackLat : 0.0);
+  double  reportLng = gpsValid ? gpsLng : (fallbackValid ? fallbackLng : 0.0);
+  float   reportAcc = gpsValid ? gpsAccuracy : (fallbackValid ? fallbackAccuracy : 0.0f);
 
   String body = "{\"fields\":{"
-    "\"lat\":"           + fsD(gpsLat)       + ","
-    "\"lng\":"           + fsD(gpsLng)       + ","
+    "\"lat\":"           + fsD(reportLat)    + ","
+    "\"lng\":"           + fsD(reportLng)    + ","
     "\"x\":"             + fsD(currentPos.x) + ","
     "\"y\":"             + fsD(currentPos.y) + ","
     "\"fixType\":"       + fsI(fixType)      + ","
     "\"carrierType\":"   + fsI(carrierType)  + ","
     "\"fixLabel\":"      + fsS(fixStr)       + ","
-    "\"accuracy\":"      + fsD(gpsAccuracy)  + ","
+    "\"accuracy\":"      + fsD(reportAcc)    + ","
     "\"robotState\":"    + fsS(robotStateStr) + ","
     "\"pumpState\":"     + fsS(pumpStateStr)  + ","
     "\"pumpDepth\":"     + fsD(pumpDepth)     + ","
@@ -1070,6 +1132,14 @@ void loop() {
   // Lecture position GPS + cap boussole
   readGPS();
   readCompass();
+
+  // Position de secours par WiFi tant qu'il n'y a pas de vrai fix GPS (voir wifiGeolocate()) —
+  // seulement toutes les 60s : un scan WiFi coûte quelques secondes et peut perturber
+  // brièvement la liaison avec le point d'accès.
+  if (!gpsValid && WiFi.status() == WL_CONNECTED && now - lastWifiGeolocate >= WIFI_GEOLOCATE_INTERVAL_MS) {
+    lastWifiGeolocate = now;
+    wifiGeolocate();
+  }
 
   // Boucle robot
   if (robotState != STATE_IDLE && robotState != STATE_PAUSED && robotState != STATE_DONE) {
