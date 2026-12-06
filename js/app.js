@@ -7234,9 +7234,9 @@ const ROBOT_PARTS = {
   controlbox: {
     name: 'Caisse électrique (batteries + électronique)', category: 'Électronique',
     desc: "Grosse caisse en fer montée sur un support surélevé, à l'extrémité arrière de l'armature centrale, posée EN TRAVERS du robot sur les 2 longerons intérieurs du couloir central, regroupant les batteries et toute l'électronique de pilotage — cliquez sur « Ouvrir la caisse » ci-dessous pour voir chaque composant à l'intérieur.",
-    specs: [['Dimensions', '85 × 35 × 35 cm'], ['Position', 'Support surélevé, en travers, extrémité arrière de l\'armature'], ['Protection', 'IP65 / IP67'], ['Contenu', "Batterie, ESP32, 6× pilotes moteurs, relais pompe, capteurs de courant, boussole, routeur 4G"]],
+    specs: [['Dimensions', '85 × 35 × 35 cm'], ['Position', 'Support surélevé, en travers, extrémité arrière de l\'armature'], ['Protection', 'IP65 / IP67'], ['Contenu', "Batterie, ESP32, 6× pilotes moteurs, relais pompe, capteurs de courant, boussole, routeur 4G, convertisseur 12V→5V, connecteurs étanches"]],
     priceLabel: '≈ 486 € (coffret seul, indicatif)', priceValue: 486, buyUrl: 'https://www.achat-electrique.com/fr/3201-coffret-electrique-en-polyester-etanche-ip66-800x600x300-porte-vitree-avec-auvent-ide.html', buyLabel: 'Coffret polyester étanche IP66, 80×60×30cm — achat-electrique.com',
-    composite: true, subParts: ['battery', 'esp32', 'drivers', 'relay', 'currentsensors', 'compass', 'connectivity'],
+    composite: true, subParts: ['battery', 'esp32', 'drivers', 'relay', 'currentsensors', 'compass', 'connectivity', 'buckconverter', 'connectors'],
   },
   esp32: {
     name: 'Microcontrôleur ESP32-WROOM-32', category: 'Électronique', parent: 'controlbox',
@@ -7274,6 +7274,18 @@ const ROBOT_PARTS = {
     specs: [['Alternative gratuite', 'Point d\'accès WiFi d\'un smartphone (fonctionne, mais monopolise le téléphone + sa batterie)'], ['Carte SIM', 'Data uniquement, forfait séparé non inclus dans ce prix']],
     priceLabel: '≈ 90 € (+ forfait data séparé)', priceValue: 90, buyUrl: 'https://www.ldlc.com/fiche/PB00181022.html', buyLabel: 'TP-Link M7350 4G — LDLC',
   },
+  buckconverter: {
+    name: 'Convertisseur 12V → 5V/3.3V', category: 'Électronique', parent: 'controlbox',
+    desc: "Alimente l'ESP32 et les petits périphériques I2C (GPS, boussole, écran OLED) depuis la batterie 12V du robot — ces composants ne supportent pas 12V directement. Visible sur les photos de la carte actuelle (module rouge à bobine torique + 2 potentiomètres de réglage tension/courant) mais jamais compté dans les versions précédentes de cette liste.",
+    specs: [['Entrée', '12V (batterie robot)'], ['Sortie', '5V/3.3V réglable'], ['Type', 'LM2596 à découpage, avec afficheur']],
+    priceLabel: '≈ 8 €', priceValue: 8, buyUrl: 'https://www.audiophonics.fr/fr/regulateurs-de-tension/regulateur-de-tension-type-lm2596-dc-dc-avec-afficheur-et-sortie-usb-p-9474.html', buyLabel: 'Régulateur LM2596 avec afficheur — Audiophonics',
+  },
+  connectors: {
+    name: 'Connecteurs étanches DB9 (×3) + câbles', category: 'Électronique', parent: 'controlbox',
+    desc: "Passages étanches entre la caisse électrique et les câbles extérieurs (moteurs, capteurs) — vus sur la carte actuelle (3 connecteurs en façade, dont un étiqueté « POMPE »), jamais comptés dans les versions précédentes de cette liste. Permettent de débrancher la caisse du reste du robot sans dessouder.",
+    specs: [['Type', 'Sub-D 9 broches (DB9), étanche IP67/68'], ['Quantité', '3 paires (mâle + femelle, panneau + câble)']],
+    priceLabel: '≈ 15-25 €/paire → 45-75 € pour 3 (à confirmer)', priceValue: 60, buyLabel: 'Pas de lien précis vérifié — chercher « connecteur Sub-D étanche 9 voies » (gammes Amphenol SDB ou RS PRO GTC) sur fr.rs-online.com',
+  },
   battery: {
     name: 'Batterie 12V (décharge lente)', category: 'Alimentation', parent: 'controlbox',
     desc: "Alimente l'électronique et les 4 propulseurs. La pompe (230V, 1800W) est alimentée séparément — voir l'onglet Énergie pour le dimensionnement complet, elle domine largement le bilan électrique du robot.",
@@ -7294,9 +7306,9 @@ const ROBOT_PARTS = {
   },
   liftmotor: {
     name: 'Motoréducteur de levage (×2)', category: 'Curage',
-    desc: "Le moteur lui-même (pas son pilote BTS7960, déjà compté séparément) qui entraîne le pignon de chaque crémaillère — un pour la pompe, un pour la sonde bathymétrique. Composant resté entièrement absent des versions précédentes de cette liste : seule l'électronique qui le PILOTE (BTS7960, capteur de courant) était comptée, jamais le moteur physique. Type recherché : motoréducteur à vis sans fin 12V, de préférence autobloquant (l'arbre de sortie reste immobile hors tension — important ici pour que la pompe ne retombe pas en cas de coupure en cours de levage).",
-    specs: [['Type', 'Motoréducteur à vis sans fin 12V, réversible, idéalement autobloquant'], ['Couple', 'À dimensionner selon le poids pompe + crémaillère (non calculé ici)'], ['Quantité', '2 (un par mécanisme : pompe, sonde)']],
-    priceLabel: '≈ 20-80 €/pièce → 40-160 € pour 2 (large fourchette, aucune référence unique vérifiée)', priceValue: 100, buyLabel: 'Pas de lien précis trouvé et vérifié — chercher « motoréducteur 12V vis sans fin autobloquant » (Amazon, ManoMano, rayon motorisation de portail)',
+    desc: "Le moteur lui-même (pas son pilote BTS7960, déjà compté séparément) qui entraîne le pignon de chaque crémaillère — un pour la pompe, un pour la sonde bathymétrique. Composant resté entièrement absent des versions précédentes de cette liste : seule l'électronique qui le PILOTE (BTS7960, capteur de courant) était comptée, jamais le moteur physique. Modèle JGY-370 (12V, 10 tr/min, vis sans fin autobloquante) trouvé sur ManoMano — ⚠ lien non vérifiable automatiquement (le site bloque les requêtes automatisées), à contrôler toi-même avant d'acheter.",
+    specs: [['Type', 'Motoréducteur JGY-370, 12V, 10 tr/min, vis sans fin autobloquante'], ['Couple', 'À confirmer selon le poids pompe + crémaillère (non calculé ici)'], ['Quantité', '2 (un par mécanisme : pompe, sonde)']],
+    priceLabel: '≈ 10-15 €/pièce → 20-30 € pour 2 (à confirmer)', priceValue: 25, buyUrl: 'https://www.manomano.fr/p/jgy-370-worm-gear-reducer-motor-m8-screw-low-speed-motor-self-locking-motor-motor-shaft-length-33mm-can-be-sold-with-1010210153211-dc12v-10rpm-235052501', buyLabel: 'Motoréducteur JGY-370 12V 10RPM — ManoMano (⚠ à vérifier toi-même)',
   },
   pump: {
     name: 'Pompe de relevage', category: 'Curage',
