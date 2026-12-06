@@ -5998,6 +5998,18 @@ async function startSimulation() {
   // chemin (toujours non vide) au lieu de recalculer depuis la nouvelle sélection.
   const isResume = state.robot.state === 'paused';
   if (state.robotMode === 'real') {
+    // Un seul robot physique : s'il travaille encore (ou est en pause) sur un AUTRE étang que
+    // celui-ci, "start" sera de toute façon refusé par le firmware (robotState pas IDLE/DONE)
+    // et silencieusement ignoré — on le dit clairement ici plutôt que de laisser l'utilisateur
+    // croire que la commande est partie pour rien (voir le panneau ROBOT sur la carte).
+    const busyElsewhere = _robotPresenceData?.pondId && _robotPresenceData.pondId !== state.pond.id
+      && ['moving', 'pumping', 'paused'].includes(_robotPresenceData.robotState)
+      && _robotLastSeenAt && (Date.now() - _robotLastSeenAt) < ROBOT_STALE_MS;
+    if (busyElsewhere) {
+      const otherPond = state.ponds.find(p => p.id === _robotPresenceData.pondId);
+      showToast(`Le robot travaille encore sur « ${otherPond?.name || 'un autre étang'} » — arrête-le d'abord`, 'error');
+      return;
+    }
     if (!isResume) {
       const path = planPath(state.cells);
       if (!path.length) { showToast('Sélectionnez des cases non terminées', 'error'); return; }
