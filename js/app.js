@@ -631,7 +631,20 @@ function sendRobotCommand(cmd) {
   window.db.collection('aquabot_commands').doc(ROBOT_ID)
     .set(doc)
     .catch(e => reportFirestoreError(e, 'Robot command error'));
-  showToast(`Commande "${cmd}" envoyée au robot`, 'success');
+  showToast(cmd === 'assign' ? `Robot alloué à « ${state.pond.name} »` : `Commande "${cmd}" envoyée au robot`, 'success');
+}
+
+// Alloue le robot (unique pour l'instant, voir ROBOT_ID) à l'étang ouvert, sans démarrer de
+// chantier — pour pouvoir le positionner/tester manuellement avant de lancer un vrai curage.
+// Contrairement à "start", le firmware l'accepte à tout moment (voir cmd=="assign" dans
+// aquabot_esp32.ino), y compris en pleine manip sur un autre étang (proprement arrêté d'abord).
+function assignRobotToPond() {
+  if (!state.pond) { showToast('Sélectionnez un étang d\'abord', 'error'); return; }
+  sendRobotCommand('assign');
+  // Mise à jour optimiste (même raison que pour "stop", voir stopSimulation) : ne pas attendre
+  // le prochain aller-retour de télémétrie pour refléter la réaffectation.
+  _robotPresenceData = { ..._robotPresenceData, pondId: state.pond.id, pondName: state.pond.name, robotState: 'stopped' };
+  updateRobotPresenceUI();
 }
 
 // ── Présence du robot (connecté / hors ligne) ──────────────────────────────

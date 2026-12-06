@@ -610,6 +610,21 @@ String fsI(int v)          { return "{\"integerValue\":" + String(v) + "}"; }
 String fsS(const String& s){ return "{\"stringValue\":\"" + s + "\"}"; }
 String fsB(bool b)         { return String("{\"booleanValue\":") + (b?"true":"false") + "}"; }
 
+// Remet le robot à zéro (job de curage ET relevé bathymétrique) sans rien désactiver d'autre —
+// utilisé par "stop" et par "assign" (changement d'étang alloué), voir plus bas.
+void resetRobotJob() {
+  stopAllMotors();
+  pumpOff();
+  pumpDepth      = 0;
+  miniCyclesDone = 0;
+  currentCellIdx = 0;
+  robotState     = STATE_IDLE;
+  bathyState      = BATHY_IDLE;
+  bathyCurrentIdx = 0;
+  bathyDepth      = 0;
+  bathyMudFound   = false;
+}
+
 // ─────────────────────────────────────────────────────────────────────
 // LECTURE DES COMMANDES
 // ─────────────────────────────────────────────────────────────────────
@@ -724,16 +739,20 @@ void pollCommands() {
 
   // ── STOP ──────────────────────────────────────────────────────────
   else if (cmd == "stop") {
-    stopAllMotors();
-    pumpOff();
-    pumpDepth      = 0;
-    miniCyclesDone = 0;
-    currentCellIdx = 0;
-    robotState     = STATE_IDLE;
-    bathyState      = BATHY_IDLE;
-    bathyCurrentIdx = 0;
-    bathyDepth      = 0;
-    bathyMudFound   = false;
+    resetRobotJob();
+  }
+
+  // ── ASSIGN ────────────────────────────────────────────────────────
+  // Alloue le robot à cet étang sans rien démarrer (positionnement manuel, tests, réglages) —
+  // contrairement à "start", aucune précondition sur l'état courant : on doit pouvoir réaffecter
+  // le robot à tout moment, y compris en pleine manip sur un autre étang (dont le job en cours
+  // est alors proprement arrêté, comme un "stop", avant la réaffectation).
+  else if (cmd == "assign") {
+    resetRobotJob();
+    originLat    = fields["originLat"]["doubleValue"] | 0.0;
+    originLng    = fields["originLng"]["doubleValue"] | 0.0;
+    originLoaded = (originLat != 0 || originLng != 0);
+    Serial.println("[ASSIGN] " + currentPondName);
   }
 
   // ── BATHY_START ───────────────────────────────────────────────────

@@ -12,7 +12,7 @@
       document.documentElement.setAttribute('data-theme', theme);
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=130">
+  <link rel="stylesheet" href="css/style.css?v=131">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
   <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" crossorigin=""/>
 </head>
@@ -33,7 +33,7 @@
         <span class="logo-title">AquaBot <span class="logo-company">Vandaele</span></span>
         <!-- Numéro de version — à incrémenter de 1 à chaque push vers main (voir CLAUDE.md),
              pour que l'utilisateur voie en un coup d'œil si son appareil a la dernière version. -->
-        <span class="logo-version" id="appVersion">v130</span>
+        <span class="logo-version" id="appVersion">v131</span>
       </div>
     </div>
     <div class="header-status">
@@ -308,6 +308,10 @@
                 <button id="modeSimBtn"  class="mode-toggle-btn active" onclick="setRobotMode('simulation')">⚙ Simulation</button>
                 <button id="modeRealBtn" class="mode-toggle-btn"        onclick="setRobotMode('real')">📡 Robot réel</button>
               </div>
+              <button class="btn btn-secondary btn-sm" id="btnAssignRobot" onclick="assignRobotToPond()"
+                      style="width:100%;margin-top:6px" title="Alloue le robot à cet étang sans démarrer de chantier — pour le positionner/tester manuellement">
+                📍 Allouer le robot ici
+              </button>
               <div class="robot-presence" id="robotPresence">
                 <div class="robot-presence-dot robot-presence-unknown" id="robotPresenceDot"></div>
                 <span id="robotPresenceLabel">Recherche du robot…</span>
@@ -1032,6 +1036,6 @@
     window.db = firebase.firestore();
   } catch(e) { console.warn("Firebase init failed:", e.message); }
 </script>
-<script src="js/app.js?v=130"></script>
+<script src="js/app.js?v=131"></script>
 </body>
 </html>
