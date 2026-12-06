@@ -7161,7 +7161,6 @@ function deletePond(id) {
 const DASH_POPOVERS = [
   ['controlPopover',     'btnControlToggle'],
   ['mapOptionsPopover',  'btnMapOptionsToggle'],
-  ['modePopover',        'btnModeToggle'],
   ['selectionPopover',   'btnSectionSelection'],
   ['propulsionPopover',  'btnSectionPropulsion'],
   ['progressionPopover', 'btnSectionProgression'],
@@ -7181,7 +7180,6 @@ function toggleDashPopover(popId, force) {
 
 function toggleControlPopover(force)     { toggleDashPopover('controlPopover', force); }
 function toggleMapOptionsPopover(force)  { toggleDashPopover('mapOptionsPopover', force); }
-function toggleModePopover(force)        { toggleDashPopover('modePopover', force); }
 function toggleSelectionPopover(force)   { toggleDashPopover('selectionPopover', force); }
 function togglePropulsionPopover(force)  { toggleDashPopover('propulsionPopover', force); }
 function toggleProgressionPopover(force) { toggleDashPopover('progressionPopover', force); }

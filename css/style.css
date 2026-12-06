@@ -382,6 +382,9 @@ svg { display: block; }
 .action-bar-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
 .action-bar-led { width: 14px; height: 14px; }
 .action-bar-sep { width: 1px; align-self: stretch; margin: 2px 2px; background: var(--border); flex-shrink: 0; }
+/* Sépare deux groupes à l'intérieur d'un même popover (ex. contrôles Démarrer/Pause/Arrêt vs
+   Mode/Allouer le robot, regroupés dans control-popover) */
+.popover-sep { height: 1px; margin: 10px 0; background: var(--border); }
 
 /* Popovers de la barre — repliés par défaut, chacun ancré à son propre bouton.
    La barre est tout en bas de l'écran : le popover s'ouvre vers le haut. */
@@ -394,7 +397,7 @@ svg { display: block; }
   flex-direction: column; gap: 8px;
 }
 .popover.open { display: flex; }
-.mode-popover { width: 220px; padding: 12px; }
+.control-popover { width: 220px; padding: 12px; }
 .map-options-popover { width: 220px; padding: 10px; }
 /* Popovers Sélection/Propulsion/Progression — même mécanique que les autres, juste plus
    de contenu à l'intérieur, donc plus larges et défilables plutôt que le grand tiroir
