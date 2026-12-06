@@ -11,6 +11,10 @@ const USE_CLOUD = typeof window !== 'undefined' && !!window.db;
 // nouveau : l'étang visé est transmis dans le contenu de la commande (voir sendRobotCommand).
 const ROBOT_ID = 'robot1';
 
+// Au-delà, même compacté, le tracé envoyé via Firestore devient trop volumineux pour que l'ESP32
+// le télécharge/analyse de façon fiable (voir le commentaire dans startSimulation()).
+const ROBOT_MAX_PATH_CELLS = 2000;
+
 // Identifiant unique de cet onglet, stable à travers une actualisation de page (sessionStorage,
 // pas un simple random réinitialisé à chaque chargement) — sert à savoir qui calcule
 // actuellement la simulation (voir claimSimOwnership ci-dessous). Un seul « cerveau » actif à
@@ -616,9 +620,12 @@ function sendRobotCommand(cmd) {
     // l'API REST Firestore (~100 octets/case avec l'emballage mapValue/fields/doubleValue),
     // ce qui dépassait le délai de téléchargement et le buffer JSON côté ESP32 — silencieusement
     // abandonné. Cette forme ne coûte qu'une quinzaine d'octets par case.
+    // 1 décimale (~10cm) suffit largement pour des cases de cette taille, et coûte moins cher
+    // que les 3 précédentes — un tracé de plusieurs milliers de cases reste malgré tout
+    // volumineux, voir le plafond ROBOT_MAX_PATH_CELLS dans startSimulation().
     doc.pathCompact = state.plannedPath.map(idx => {
       const c = state.cells[idx];
-      return c.cx.toFixed(3) + ',' + c.cy.toFixed(3);
+      return c.cx.toFixed(1) + ',' + c.cy.toFixed(1);
     }).join(';');
     doc.pumpTime         = params.pumpTime;
     doc.waterDepth       = params.waterDepth;
@@ -6026,6 +6033,15 @@ async function startSimulation() {
     if (!isResume) {
       const path = planPath(state.cells);
       if (!path.length) { showToast('Sélectionnez des cases non terminées', 'error'); return; }
+      // Même compacté (voir sendRobotCommand), un tracé de plusieurs milliers de cases finit par
+      // dépasser ce que l'ESP32 arrive à télécharger/analyser de manière fiable — déjà rencontré
+      // concrètement avec l'étang complet "Camping molinel" (2758 cases) envoyé d'un bloc, qui
+      // produisait un document d'une soixantaine de Ko et échouait silencieusement (JSON tronqué).
+      // Mieux vaut refuser clairement que risquer la même panne.
+      if (path.length > ROBOT_MAX_PATH_CELLS) {
+        showToast(`Sélection trop grande pour le robot réel (${path.length} cases, max ${ROBOT_MAX_PATH_CELLS}) — sélectionne une zone plus petite, ou lance le travail en plusieurs fois`, 'error');
+        return;
+      }
       state.plannedPath = path;
       renderAllPondCanvases();
     }
