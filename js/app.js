@@ -6139,7 +6139,16 @@ function _stopLocally() {
 }
 
 async function stopSimulation() {
-  if (state.robotMode === 'real') { sendRobotCommand('stop'); return; }
+  if (state.robotMode === 'real') {
+    sendRobotCommand('stop');
+    // Mise à jour optimiste : le firmware met jusqu'à ~1-2s à traiter "stop" puis à le refléter
+    // dans sa télémétrie (poll 500ms + écriture Firestore + aller-retour onSnapshot). Sans ça,
+    // enchaîner tout de suite "change d'étang puis Démarrer" pouvait faire croire au garde-fou
+    // de startSimulation() que le robot était encore occupé sur l'ancien étang, et bloquer un
+    // démarrage pourtant légitime sur le nouveau.
+    if (_robotPresenceData) _robotPresenceData.robotState = 'stopped';
+    return;
+  }
   if (!state.sim.running) {
     // Même principe que pauseSimulation() : si un pilote est réellement actif, simple demande
     // distante ; sinon (orpheline) on revendique et on applique l'arrêt nous-mêmes.
