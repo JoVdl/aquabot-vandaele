@@ -577,7 +577,7 @@ void oledUpdate() {
   // resterait "paused" malgré la commande "start" reçue).
   oled.print("Etat: ");
   switch (robotState) {
-    case STATE_IDLE:       oled.println("idle");    break;
+    case STATE_IDLE:       oled.println("pret");    break;
     case STATE_MOVING:     oled.println("deplace."); break;
     case STATE_DESCENDING:
     case STATE_PUMPING:
