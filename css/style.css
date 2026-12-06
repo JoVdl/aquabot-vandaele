@@ -156,6 +156,22 @@ svg { display: block; }
 }
 .robot-presence-details:empty { display: none; }
 
+/* Pastille robot toujours visible dans l'en-tête (pas besoin d'ouvrir le popover Mode) */
+.robot-header-status {
+  display: flex; align-items: center; gap: 5px;
+  background: none; border: none; cursor: pointer; padding: 0;
+  font: inherit; color: var(--text-2); font-size: 12px;
+}
+.robot-header-status:hover .robot-header-label { color: var(--accent); }
+
+/* Marqueur de position réelle du robot sur la carte, visible même en mode Simulation */
+.robot-ghost-marker {
+  width: 26px; height: 26px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 15px; background: var(--bg-card); border: 2px solid var(--success);
+  box-shadow: 0 0 8px var(--success), var(--shadow-card);
+}
+
 /* GPS data items */
 .data-item-gps .data-value { font-size: 11px; }
 .gps-fix { font-weight: 700; }

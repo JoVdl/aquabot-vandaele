@@ -300,8 +300,12 @@ int readBathyCurrent() {
 // BOUSSOLE — cap du robot (magnétomètre I2C + repli cap GPS)
 // ─────────────────────────────────────────────────────────────────────
 void compassSetup() {
+  // La bibliothèque QMC5883LCompass ne vérifie jamais si une puce répond réellement à cette
+  // adresse I2C (son init() se contente d'écrire des registres en aveugle) — on fait donc
+  // nous-mêmes la vérification, comme pour le GPS, pour un vrai diagnostic (voir sendTelemetry).
+  Wire.beginTransmission(COMPASS_I2C_ADDR);
+  compassReady = (Wire.endTransmission() == 0);
   compass.init();
-  compassReady = true;
 }
 
 void readCompass() {
@@ -507,6 +511,9 @@ void oledUpdate() {
 
   oled.print("GPS: ");
   oled.println(!gpsDetected ? "absent" : (gpsValid ? "fix" : "pas de fix"));
+
+  oled.print("Boussole: ");
+  oled.println(compassReady ? "ok" : "absente");
 
   oled.print("Cmd: ");
   oled.println(lastCmdReceived);
@@ -768,6 +775,8 @@ void sendTelemetry() {
     "\"bathyWaterDepth\":"  + fsD(bathyWaterDepth)       + ","
     "\"bathyMudDepth\":"    + fsD(bathyMudDepth)         + ","
     "\"pondId\":"        + fsS(currentPondId) + ","
+    "\"gpsDetected\":"   + fsB(gpsDetected)   + ","
+    "\"compassReady\":"  + fsB(compassReady)  + ","
     "\"timestamp\":"     + fsI((int)(millis() / 1000)) +
     "}}";
 
@@ -1012,7 +1021,8 @@ void setup() {
     Serial.println("[GPS] ZED-F9P OK — " + String(GPS_FREQ) + "Hz");
   }
   compassSetup();
-  Serial.println("[BOUSSOLE] QMC5883L prête");
+  Serial.println(compassReady ? "[BOUSSOLE] QMC5883L prête"
+                               : "[BOUSSOLE] QMC5883L non détectée — vérifier câblage I2C");
 
   // NTRIP Centipède
   connectNTRIP();

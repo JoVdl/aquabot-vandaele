@@ -596,6 +596,7 @@ function setRobotMode(mode) {
     _telemetryUnsubscribe = null;
   }
   updateButtonStates();
+  updateRobotPresenceUI(); // (dis)paraît/réapparaît le marqueur réel immédiatement, voir plus haut
 }
 
 // Envoyer une commande vers le robot via Firestore
@@ -636,7 +637,11 @@ function sendRobotCommand(cmd) {
 // Indépendant du mode (simulation/robot réel) et de l'étang ouvert : montre si LE robot
 // physique (identifiant fixe ROBOT_ID) envoie encore de la télémétrie en ce moment, pour que
 // l'utilisateur voie l'état réel de la liaison sans avoir à ouvrir le moniteur série.
-const ROBOT_STALE_MS = 3000; // le firmware envoie toutes les 500ms ; au-delà, on le dit hors ligne
+// En pratique, chaque écriture Firestore depuis l'ESP32 (poignée de main TLS incluse) peut
+// prendre plusieurs secondes — un seuil de 3s faisait clignoter connecté/hors ligne en
+// permanence alors que la liaison était bien vivante. 12s tolère ces à-coups tout en détectant
+// une vraie coupure assez vite.
+const ROBOT_STALE_MS = 12000;
 const ROBOT_STATE_LABELS = {
   moving:  'en déplacement',
   pumping: 'curage en cours',
@@ -664,18 +669,11 @@ function subscribeRobotPresence() {
 }
 
 function updateRobotPresenceUI() {
-  const dot     = document.getElementById('robotPresenceDot');
-  const label   = document.getElementById('robotPresenceLabel');
-  const details = document.getElementById('robotPresenceDetails');
-  if (!dot || !label) return;
-
   const fresh = _robotLastSeenAt && (Date.now() - _robotLastSeenAt) < ROBOT_STALE_MS;
   const t = _robotPresenceData;
-  dot.className = 'robot-presence-dot ' + (
-    !_robotLastSeenAt ? 'robot-presence-unknown' :
-    fresh             ? 'robot-presence-online'  :
-                         'robot-presence-offline'
-  );
+  const dotClass = !_robotLastSeenAt ? 'robot-presence-unknown' :
+                   fresh             ? 'robot-presence-online'  :
+                                       'robot-presence-offline';
 
   // Alerte si la liaison tombe pendant qu'un travail était en cours — c'est le cas qui compte
   // vraiment (un robot à l'arrêt qui se déconnecte n'a rien d'urgent).
@@ -684,17 +682,51 @@ function updateRobotPresenceUI() {
   }
   _robotWasFresh = fresh;
 
+  let shortLabel, longLabel;
   if (!_robotLastSeenAt) {
-    label.textContent = 'Aucun robot détecté';
+    shortLabel = 'Robot —';
+    longLabel  = 'Aucun robot détecté';
   } else if (fresh) {
     const onOtherPond = t?.pondId && state.pond && t.pondId !== state.pond.id;
-    label.textContent = onOtherPond ? 'Robot connecté (autre étang)' : 'Robot connecté';
+    shortLabel = 'Robot connecté';
+    longLabel  = onOtherPond ? 'Robot connecté (autre étang)' : 'Robot connecté';
   } else {
     const secs = Math.round((Date.now() - _robotLastSeenAt) / 1000);
-    label.textContent = `Robot hors ligne (vu il y a ${secs}s)`;
+    shortLabel = 'Robot hors ligne';
+    longLabel  = `Robot hors ligne (vu il y a ${secs}s)`;
   }
 
+  // Pastille repliée dans le popover Mode (détails) + pastille toujours visible dans l'en-tête
+  for (const [dotId, labelId, text] of [
+    ['robotPresenceDot', 'robotPresenceLabel', longLabel],
+    ['headerRobotDot',   'headerRobotLabel',   shortLabel],
+  ]) {
+    const dot = document.getElementById(dotId), label = document.getElementById(labelId);
+    if (dot)   dot.className = 'robot-presence-dot ' + dotClass;
+    if (label) label.textContent = text;
+  }
+
+  const details = document.getElementById('robotPresenceDetails');
   if (details) details.innerHTML = (fresh && t) ? robotPresenceDetailsHTML(t) : '';
+
+  _updateRobotRealGhostMarker(fresh, t);
+}
+
+// Montre la position GPS réelle du robot sur la carte même en mode Simulation (en mode Robot
+// réel, le marqueur robot habituel — _rebuildDynamicLayersDash — montre déjà cette position,
+// pas besoin de doublon).
+let _robotRealGhostMarker = null;
+function _updateRobotRealGhostMarker(fresh, t) {
+  if (typeof _leafletMapDash === 'undefined' || !_leafletMapDash) return;
+  const show = state.robotMode !== 'real' && fresh && t && state.pond && t.pondId === state.pond.id
+    && Number.isFinite(t.lat) && Number.isFinite(t.lng) && (t.lat || t.lng);
+  if (_robotRealGhostMarker) { try { _leafletMapDash.removeLayer(_robotRealGhostMarker); } catch {} _robotRealGhostMarker = null; }
+  if (!show) return;
+  const icon = L.divIcon({
+    html: '<div class="robot-ghost-marker" title="Position réelle du robot">🤖</div>',
+    className: '', iconSize: [26, 26], iconAnchor: [13, 13],
+  });
+  _robotRealGhostMarker = L.marker([t.lat, t.lng], { icon, zIndexOffset: 980 }).addTo(_leafletMapDash);
 }
 
 function robotPresenceDetailsHTML(t) {
@@ -710,6 +742,14 @@ function robotPresenceDetailsHTML(t) {
   if (t.currentCellIdx) lines.push(`🧩 Case ${t.currentCellIdx}`);
   if (t.energyWh !== undefined) lines.push(`⚡ ${t.energyWh.toFixed(0)} Wh consommés`);
   if (t.volumePumped !== undefined && t.volumePumped > 0) lines.push(`💧 ${t.volumePumped.toFixed(0)} L pompés`);
+  // Diagnostic matériel — uniquement ce que le firmware peut réellement vérifier (une poignée
+  // de main I2C) : les 6 moteurs BTS7960 n'ont pas de capteur de retour (pas de courant mesuré
+  // sur les propulseurs), donc on ne peut pas dire s'ils sont réellement débranchés, seulement
+  // ce qui leur est commandé.
+  const capteurs = [];
+  if (t.gpsDetected !== undefined)  capteurs.push(t.gpsDetected  ? 'GPS ✓'      : 'GPS ✗ non détecté');
+  if (t.compassReady !== undefined) capteurs.push(t.compassReady ? 'Boussole ✓' : 'Boussole ✗ non détectée');
+  if (capteurs.length) lines.push(`🔧 ${capteurs.join(' · ')}`);
   return lines.map(l => `<div>${l}</div>`).join('');
 }
 
