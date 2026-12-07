@@ -843,12 +843,21 @@ function _updateRobotRealGhostMarker(fresh, t) {
   _robotRealGhostMarker = L.marker([t.lat, t.lng], { icon, zIndexOffset: 980 }).addTo(_leafletMapDash);
 }
 
+// Précision GPS lisible : cm en-dessous d'1m (cas RTK — quelques cm à quelques dizaines de cm),
+// m au-delà (cas fix flottant/dégradé ou position de secours WiFi, qui peut être à plusieurs
+// dizaines de mètres — "±4200 cm" serait illisible là où "±42 m" se lit d'un coup d'œil).
+function formatGpsAccuracy(m) {
+  if (m === undefined || m === null || !Number.isFinite(m)) return null;
+  return m < 1 ? `±${Math.round(m * 100)} cm` : `±${m.toFixed(1)} m`;
+}
+
 function robotPresenceDetailsHTML(t) {
   const lines = [];
   if (Number.isFinite(t.lat) && Number.isFinite(t.lng) && (t.lat || t.lng)) {
+    const acc = formatGpsAccuracy(t.accuracy);
     lines.push(`📍 ${t.lat.toFixed(6)}, ${t.lng.toFixed(6)}`
       + (t.fixLabel ? ` · ${t.fixLabel}` : '')
-      + (t.accuracy !== undefined ? ` (±${(t.accuracy * 100).toFixed(0)} cm)` : ''));
+      + (acc ? ` (${acc})` : ''));
   }
   const pond = t.pondId ? state.ponds.find(p => p.id === t.pondId) : null;
   lines.push(`🤖 ${ROBOT_STATE_LABELS[t.robotState] || t.robotState || '—'}`
@@ -904,7 +913,7 @@ function subscribeRobotTelemetry(pondId) {
 
       // Statut GPS
       setText('gpsFixLabel',   t.fixLabel  || '—');
-      setText('gpsAccuracy',   t.accuracy !== undefined ? `±${(t.accuracy * 100).toFixed(0)} cm` : '—');
+      setText('gpsAccuracy',   formatGpsAccuracy(t.accuracy) || '—');
 
       // Cases complétées depuis le robot
       if (t.currentCellIdx > 0 && state.plannedPath.length) {
