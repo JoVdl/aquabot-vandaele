@@ -12,7 +12,7 @@
       document.documentElement.setAttribute('data-theme', theme);
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=147">
+  <link rel="stylesheet" href="css/style.css?v=148">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
   <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" crossorigin=""/>
 </head>
@@ -33,7 +33,7 @@
         <span class="logo-title">AquaBot <span class="logo-company">Vandaele</span></span>
         <!-- Numéro de version — à incrémenter de 1 à chaque push vers main (voir CLAUDE.md),
              pour que l'utilisateur voie en un coup d'œil si son appareil a la dernière version. -->
-        <span class="logo-version" id="appVersion">v147</span>
+        <span class="logo-version" id="appVersion">v148</span>
       </div>
     </div>
     <div class="header-status">
@@ -149,10 +149,8 @@
                 </div>
                 <div class="mini-propulsion">
                   <div class="mini-motor-grid">
-                    <div class="mini-motor-cell"><span class="mini-motor-lbl">AV-G</span><span class="mini-motor-val" id="motorVal0mini">0%</span><div class="mini-motor-fill" id="motorFill0mini"></div></div>
-                    <div class="mini-motor-cell"><span class="mini-motor-lbl">AV-D</span><span class="mini-motor-val" id="motorVal1mini">0%</span><div class="mini-motor-fill" id="motorFill1mini"></div></div>
-                    <div class="mini-motor-cell"><span class="mini-motor-lbl">AR-G</span><span class="mini-motor-val" id="motorVal2mini">0%</span><div class="mini-motor-fill" id="motorFill2mini"></div></div>
-                    <div class="mini-motor-cell"><span class="mini-motor-lbl">AR-D</span><span class="mini-motor-val" id="motorVal3mini">0%</span><div class="mini-motor-fill" id="motorFill3mini"></div></div>
+                    <div class="mini-motor-cell"><span class="mini-motor-lbl">Gauche</span><span class="mini-motor-val" id="motorVal0mini">0%</span><div class="mini-motor-fill" id="motorFill0mini"></div></div>
+                    <div class="mini-motor-cell"><span class="mini-motor-lbl">Droite</span><span class="mini-motor-val" id="motorVal1mini">0%</span><div class="mini-motor-fill" id="motorFill1mini"></div></div>
                   </div>
                   <div class="mini-heading">
                     <div class="mini-heading-compass"><div class="mini-heading-needle" id="headingNeedleMini"></div></div>
@@ -366,10 +364,8 @@
             <button class="action-bar-btn" id="btnSectionPropulsion" onclick="togglePropulsionPopover()" title="Propulsion">🧭</button>
             <div class="popover section-popover" id="propulsionPopover">
               <div class="motor-grid panel-motor-grid">
-                <div class="motor-item"><span class="motor-lbl">AV-G</span><div class="motor-bar-track"><div class="motor-bar-fill" id="motorBar0" style="width:0%"></div></div><span class="motor-val" id="motorVal0">0%</span></div>
-                <div class="motor-item"><span class="motor-lbl">AV-D</span><div class="motor-bar-track"><div class="motor-bar-fill" id="motorBar1" style="width:0%"></div></div><span class="motor-val" id="motorVal1">0%</span></div>
-                <div class="motor-item"><span class="motor-lbl">AR-G</span><div class="motor-bar-track"><div class="motor-bar-fill" id="motorBar2" style="width:0%"></div></div><span class="motor-val" id="motorVal2">0%</span></div>
-                <div class="motor-item"><span class="motor-lbl">AR-D</span><div class="motor-bar-track"><div class="motor-bar-fill" id="motorBar3" style="width:0%"></div></div><span class="motor-val" id="motorVal3">0%</span></div>
+                <div class="motor-item"><span class="motor-lbl">Gauche</span><div class="motor-bar-track"><div class="motor-bar-fill" id="motorBar0" style="width:0%"></div></div><span class="motor-val" id="motorVal0">0%</span></div>
+                <div class="motor-item"><span class="motor-lbl">Droite</span><div class="motor-bar-track"><div class="motor-bar-fill" id="motorBar1" style="width:0%"></div></div><span class="motor-val" id="motorVal1">0%</span></div>
               </div>
               <div class="heading-wrap panel-heading-wrap">
                 <div class="heading-compass"><div class="heading-needle" id="headingNeedle"></div></div>
@@ -1105,6 +1101,6 @@
     window.db = firebase.firestore();
   } catch(e) { console.warn("Firebase init failed:", e.message); }
 </script>
-<script src="js/app.js?v=147"></script>
+<script src="js/app.js?v=148"></script>
 </body>
 </html>

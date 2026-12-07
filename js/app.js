@@ -898,7 +898,9 @@ function subscribeRobotTelemetry(pondId) {
       state.robot.miniCyclesDone = t.miniCyclesDone ?? 0;
       state.robot.currentCellIdx = t.currentCellIdx ?? 0;
       state.robot.heading   = t.heading ?? state.robot.heading;
-      state.robot.motors    = [t.motor0, t.motor1, t.motor2, t.motor3].map(v => v ?? 0);
+      // motor0/motor1 = gauche/droite (différentiel) ; motor2/motor3 toujours à 0 côté firmware
+      // (anciens emplacements des propulseurs 3/4, non utilisés depuis le passage à 2 moteurs).
+      state.robot.motors    = [t.motor0, t.motor1].map(v => v ?? 0);
 
       // Statut GPS
       setText('gpsFixLabel',   t.fixLabel  || '—');
@@ -911,6 +913,29 @@ function subscribeRobotTelemetry(pondId) {
           if (state.cells[idx]) state.cells[idx].completed = true;
         }
         state.robot.completedCells = t.currentCellIdx;
+      }
+
+      // Relevé bathymétrique réel en cours (voir startRealBathySurvey) — suivi par télémétrie
+      // plutôt que par le minuteur local utilisé en simulation. Jamais vérifié sur la sonde
+      // réelle (pas encore câblée) — en particulier le calage exact entre bathyCellIdx et
+      // l'arrivée de la lecture water/mud associée, à confirmer au premier essai matériel.
+      if (state.bathy.running && state.bathy.real) {
+        const b = state.bathy;
+        if (t.bathyCellIdx > b.currentStep && b.order.length) {
+          for (let i = b.currentStep; i < Math.min(t.bathyCellIdx, b.order.length); i++) {
+            b.pendingReadings[b.order[i]] = { water: t.bathyWaterDepth ?? 0, mud: t.bathyMudDepth ?? 0 };
+          }
+          b.currentStep = t.bathyCellIdx;
+          b.markerIdx    = b.order[Math.min(b.currentStep, b.order.length - 1)];
+          const pct = Math.round((b.currentStep / b.order.length) * 100);
+          setText('bathyScanPct', pct + '%');
+          setText('bathyScanCellLabel', `Case ${b.currentStep}/${b.order.length}`);
+          const bar = document.getElementById('bathyScanBar'); if (bar) bar.style.width = pct + '%';
+          renderBathyCanvas();
+          updateBathyLegend();
+          _updateBathyScanMarker();
+        }
+        if (t.bathyState === 'done') finishBathySurvey();
       }
 
       // LED selon état robot réel
@@ -960,8 +985,9 @@ const SIM_TICK_MS = 50;
 const SIM_SAVE_INTERVAL_MS = 200;
 const CANVAS_IDS  = ['dashPondCanvas'];
 
-// 4 propulseurs en configuration X (avant-gauche, avant-droit, arrière-gauche, arrière-droit)
-const MOTOR_LABELS = ['AV-G', 'AV-D', 'AR-G', 'AR-D'];
+// 2 moteurs montés à l'arrière, pilotage différentiel gauche/droite (v1 du robot — plus de
+// montage en X à 4 propulseurs, voir controlThrusters() dans le firmware)
+const MOTOR_LABELS = ['Gauche', 'Droite'];
 
 // ============================================================
 // CONSOMMATION ÉLECTRIQUE (estimation — pas de télémétrie réelle)
@@ -971,7 +997,7 @@ const MOTOR_LABELS = ['AV-G', 'AV-D', 'AR-G', 'AR-D'];
 // estimations plausibles (propulseurs ROV compacts). Affichées comme telles dans l'UI, pas
 // comme des mesures réelles tant qu'aucun capteur de courant n'est câblé sur le robot physique.
 const POWER_SPECS = {
-  thrusterMaxW:  55,   // W par propulseur (×4), à 100% de poussée
+  thrusterMaxW:  55,   // W par propulseur (×2, gauche/droite), à 100% de poussée
   pumpW:       1800,   // W pompe d'aspiration, moteur 220V — voir computeInstantPowerBreakdown
   pumpVoltage:  220,   // V — alimentation secteur/onduleur, pas du DC batterie direct
   winchW:        80,   // W moteur de profondeur (descente/remontée du bras de pompage)
@@ -984,7 +1010,7 @@ const POWER_SPECS = {
 // consomme pas linéairement avec le %, la puissance suit plutôt le cube de la vitesse pour une
 // hélice — on prend un exposant 1.5 comme compromis simple et lisible entre linéaire et cubique.
 function computeInstantPowerBreakdown(robot) {
-  const thrusterWs = (robot.motors || [0, 0, 0, 0]).map(m => {
+  const thrusterWs = (robot.motors || [0, 0]).map(m => {
     const frac = Math.min(1, Math.abs(m) / 100);
     return POWER_SPECS.thrusterMaxW * Math.pow(frac, 1.5);
   });
@@ -1012,7 +1038,7 @@ function computeCellCycleEnergyWh() {
   const fullDepth    = params.waterDepth + params.mudDepth;
   const partialDepth = params.waterDepth;
   const nbCycles     = effectiveMiniCycles();
-  const idle = pumpState => ({ pumpState, motors: [0, 0, 0, 0] });
+  const idle = pumpState => ({ pumpState, motors: [0, 0] });
 
   const descentTime       = params.pumpDescentSpeed > 0 ? fullDepth / params.pumpDescentSpeed : 0;
   const pumpingTime        = params.pumpTime;
@@ -1031,11 +1057,11 @@ function computeCellCycleEnergyWh() {
   return (totalWs / 3600) * passes();
 }
 
-// Puissance de pointe (pic simultané max : 4 propulseurs à 100% + pompe + treuil + électronique)
+// Puissance de pointe (pic simultané max : 2 propulseurs à 100% + pompe + treuil + électronique)
 // — c'est la capacité minimale que doit fournir l'alimentation/batterie pour ne jamais être
 // sous-dimensionnée, pas la consommation "normale" de fonctionnement.
 function computePeakPowerW() {
-  return POWER_SPECS.thrusterMaxW * 4 + POWER_SPECS.pumpW + POWER_SPECS.winchW
+  return POWER_SPECS.thrusterMaxW * 2 + POWER_SPECS.pumpW + POWER_SPECS.winchW
        + POWER_SPECS.bathyProbeW + POWER_SPECS.electronicsW;
 }
 
@@ -1139,7 +1165,7 @@ function computeSolarEstimate() {
   // computeInstantPowerBreakdown) domine très largement le total ; treuil et propulseurs
   // n'interviennent que par intermittence, on ne compte qu'une fraction de leur maximum.
   const avgWorkingW = POWER_SPECS.pumpW + POWER_SPECS.electronicsW
-    + POWER_SPECS.winchW * 0.4 + POWER_SPECS.thrusterMaxW * 4 * 0.15;
+    + POWER_SPECS.winchW * 0.4 + POWER_SPECS.thrusterMaxW * 2 * 0.15;
 
   const hoursPerDay  = params.solarHoursPerDay    || 0;
   const peakSunHours = params.solarPeakSunHours   || 0;
@@ -1333,7 +1359,7 @@ const state = {
     miniCyclesDone: 0,   // mini-cycles completed at current cell
     passNumber: 1,       // for double-pass modes
     heading: 0,          // cap boussole, degrés (0 = Nord)
-    motors: [0, 0, 0, 0],// poussée des 4 propulseurs, % (-100..100)
+    motors: [0, 0],      // poussée gauche/droite, % (-100..100)
   },
   sim: {
     running: false, speed: 1, intervalId: null, lastTick: 0, sessionElapsedAtStart: 0, lastSimSave: 0,
@@ -1481,27 +1507,6 @@ function mudVolumeForCells(n)   { return n * params.cellSize * params.cellSize *
 // UTILS
 // ============================================================
 function dist(ax, ay, bx, by) { return Math.sqrt((bx-ax)**2 + (by-ay)**2); }
-
-// ============================================================
-// PROPULSION — répartition de poussée sur les 4 propulseurs en X
-// ============================================================
-// vx,vy : vecteur de déplacement souhaité (repère monde) ; headingDeg : cap robot (0=Nord)
-// Retourne [AV-G, AV-D, AR-G, AR-D] en % (-100..100).
-function computeThrustAllocation(vx, vy, headingDeg) {
-  if (!vx && !vy) return [0, 0, 0, 0];
-  const mag = Math.min(1, Math.hypot(vx, vy));
-  const travelBearing = Math.atan2(vx, vy);
-  const rel = travelBearing - (headingDeg || 0) * Math.PI / 180;
-  const surge = Math.cos(rel) * mag; // avant/arrière (repère robot)
-  const sway  = Math.sin(rel) * mag; // gauche/droite (repère robot)
-  const k = Math.SQRT1_2;
-  return [
-    (surge - sway) * k, // AV-G
-    (surge + sway) * k, // AV-D
-    (surge + sway) * k, // AR-G
-    (surge - sway) * k, // AR-D
-  ].map(v => Math.round(v * 100));
-}
 
 function latLngToMeters(lat, lng, lat0, lng0) {
   return {
@@ -2057,7 +2062,7 @@ function loadPond(pond) {
   state.robot.currentCellIdx = 0;
   state.robot.pumpState      = 'idle';
   state.robot.pumpDepth      = 0;
-  state.robot.motors         = [0, 0, 0, 0];
+  state.robot.motors         = [0, 0];
   // « Partie en cours » : repart de zéro à chaque (ré)ouverture de cet étang, distincte du
   // cumul persistant ci-dessus qui, lui, ne se remet à zéro qu'au RAZ.
   state.sim.sessionEnergyBaselineWh   = state.robot.energyWh;
@@ -2557,20 +2562,64 @@ function computeBathySurveyEnergyWh(cellCount) {
   return (perCellWs * cellCount) / 3600;
 }
 
+// ── Relevé réel (envoie "bathy_start" au robot, voir cmd=="bathy_start" dans aquabot_esp32.ino)
+// — suivi par télémétrie (bathyState/bathyCellIdx/bathyWaterDepth/bathyMudDepth, voir
+// subscribeRobotTelemetry) plutôt que par le minuteur local utilisé en simulation. Jamais testé
+// sur la sonde réelle (pas encore câblée au moment d'écrire ceci) — à vérifier au premier essai
+// matériel, en particulier le calage exact entre bathyCellIdx et l'arrivée de la lecture associée.
+function startRealBathySurvey(type, order) {
+  const busyElsewhere = _robotPresenceData?.pondId && _robotPresenceData.pondId !== state.pond.id
+    && ['moving', 'pumping', 'paused'].includes(_robotPresenceData.robotState)
+    && _robotLastSeenAt && (Date.now() - _robotLastSeenAt) < ROBOT_STALE_MS;
+  if (busyElsewhere) {
+    const otherPond = state.ponds.find(p => p.id === _robotPresenceData.pondId);
+    showToast(`Le robot travaille encore sur « ${otherPond?.name || 'un autre étang'} » — arrête-le d'abord`, 'error');
+    return;
+  }
+  if (order.length > ROBOT_MAX_PATH_CELLS) {
+    showToast(`Sélection trop grande pour le robot réel (${order.length} cases, max ${ROBOT_MAX_PATH_CELLS})`, 'error');
+    return;
+  }
+
+  // Même encodage compact que pathCompact (voir sendRobotCommand) — 1 décimale suffisante.
+  const bathyPathCompact = order.map(idx => {
+    const c = state.cells[idx];
+    return c.cx.toFixed(1) + ',' + c.cy.toFixed(1);
+  }).join(';');
+  sendRobotCommand('bathy_start', { bathyPathCompact });
+
+  const b = state.bathy;
+  b.running         = true;
+  b.real            = true;
+  b.order           = order;
+  b.currentStep     = 0;
+  b.pendingType     = type;
+  b.pendingReadings = new Array(state.cells.length).fill(null);
+  b.markerIdx       = order[0];
+  const seedForLevel = pondBathySeed(state.pond);
+  const totalsForLevel = order.map(i => bathyTerrainTotalDepth(state.cells[i], seedForLevel));
+  b.mudLevel = computeBathyFloodLevel(totalsForLevel, params.mudDepth);
+
+  const progEl = document.getElementById('bathyScanProgress');
+  if (progEl) progEl.style.display = 'flex';
+  ['btnBathyBefore', 'btnBathyCheck', 'btnBathyAfter'].forEach(id => {
+    const el = document.getElementById(id); if (el) el.disabled = true;
+  });
+  showToast(`Relevé réel "${bathyTypeLabel(type)}" envoyé au robot — ${order.length} cases`, 'success');
+}
+
 // ── Balayage animé (comme le curage : ordre en boustrophedon partant de l'ancre) ───────────
 function startBathySurvey(type) {
   if (!state.pond) { showToast('Aucun étang chargé', 'error'); return; }
-  // Le firmware embarque déjà l'équivalent (bathyTick(), voir aquarium_esp32.ino) mais aucune
-  // sonde réelle n'est câblée pour l'instant — on garde donc ce relevé simulé uniquement, pour
-  // ne pas laisser croire à une mesure réelle en mode "Robot réel".
-  if (state.robotMode === 'real') {
-    showToast('Relevé réel : sonde bathymétrique non encore câblée — disponible en mode Simulation', 'error');
-    return;
-  }
   if (state.bathy.running) { showToast('Un relevé est déjà en cours', 'error'); return; }
   const scanCells = state.cells.map(c => ({ ...c, completed: false }));
   const order = planPath(scanCells).filter(i => state.cells[i].selected);
   if (!order.length) { showToast('Aucune case sélectionnée', 'error'); return; }
+
+  if (state.robotMode === 'real') {
+    startRealBathySurvey(type, order);
+    return;
+  }
 
   const b = state.bathy;
   b.running         = true;
@@ -2630,7 +2679,7 @@ function bathyScanTick() {
 function finishBathySurvey() {
   const b = state.bathy;
   clearInterval(b.intervalId);
-  b.running = false; b.intervalId = null;
+  b.running = false; b.intervalId = null; b.real = false;
 
   const survey = {
     id: Date.now().toString(),
@@ -2661,8 +2710,9 @@ function finishBathySurvey() {
 function cancelBathySurvey() {
   const b = state.bathy;
   if (!b.running) return;
+  if (b.real) sendRobotCommand('bathy_stop');
   clearInterval(b.intervalId);
-  b.running = false; b.intervalId = null;
+  b.running = false; b.intervalId = null; b.real = false;
   const progEl = document.getElementById('bathyScanProgress');
   if (progEl) progEl.style.display = 'none';
   ['btnBathyBefore', 'btnBathyCheck', 'btnBathyAfter'].forEach(id => {
@@ -5815,21 +5865,19 @@ function renderPondCanvas(canvas) {
   ctx.fillStyle   = pumping ? 'rgba(16,185,129,0.9)' : 'rgba(16,185,129,0.38)';
   ctx.strokeStyle = '#10b981'; ctx.lineWidth = 1.5;
   ctx.beginPath(); ctx.arc(rr.x,rr.y,pr,0,Math.PI*2); ctx.fill(); ctx.stroke();
-  // Propulseurs — nord/sud/est/ouest (espaces libres du robot), comme sur le modèle détaillé.
+  // Propulseurs — montés à l'arrière (poupe), gauche/droite, pilotage différentiel (plus le
+  // montage en X à 4 propulseurs d'origine, voir "Propulsion différentielle").
   ctx.fillStyle = '#0b0f19'; ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1;
   const thrusterR = Math.max(1.5, hr * 0.06);
-  for (const [lx, ly] of [
-    [0, ROBOT_REAL_HALF_Y], [0, -ROBOT_REAL_HALF_Y],
-    [ROBOT_REAL_FLOAT_CENTER_X, 0], [-ROBOT_REAL_FLOAT_CENTER_X, 0],
-  ]) {
+  const thrusterOffsetX = ROBOT_REAL_HALF_X * 0.55;
+  const motorPositions = [[-thrusterOffsetX, -ROBOT_REAL_HALF_Y], [thrusterOffsetX, -ROBOT_REAL_HALF_Y]]; // gauche, droite
+  for (const [lx, ly] of motorPositions) {
     const p = toScreen(lx, ly);
     ctx.beginPath(); ctx.arc(p.x, p.y, thrusterR, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   }
-  // Moteurs (poussée courante) — même donnée qu'avant (AV-G/AV-D/AR-G/AR-D), affichée aux 4
-  // coins réels du robot plutôt qu'un carré arbitraire.
-  const motors = state.robot.motors || [0,0,0,0];
-  const motorCorners = [[-ROBOT_REAL_HALF_X, ROBOT_REAL_HALF_Y], [ROBOT_REAL_HALF_X, ROBOT_REAL_HALF_Y], [-ROBOT_REAL_HALF_X, -ROBOT_REAL_HALF_Y], [ROBOT_REAL_HALF_X, -ROBOT_REAL_HALF_Y]]; // AV-G, AV-D, AR-G, AR-D
-  motorCorners.forEach(([lx, ly], i) => {
+  // Moteurs (poussée courante gauche/droite), aux mêmes points que ci-dessus.
+  const motors = state.robot.motors || [0,0];
+  motorPositions.forEach(([lx, ly], i) => {
     const m = motors[i] || 0;
     const r = Math.max(2, Math.min(6, Math.abs(m) / 100 * 6 + 2));
     const p = toScreen(lx, ly);
@@ -6063,8 +6111,8 @@ function renderSectionCanvas() {
 // PROPULSION — affichage moteurs + cap
 // ============================================================
 function updateMotorDisplay() {
-  const motors = state.robot.motors || [0,0,0,0];
-  for (let i = 0; i < 4; i++) {
+  const motors = state.robot.motors || [0,0];
+  for (let i = 0; i < 2; i++) {
     const m = motors[i] || 0;
     const pct = Math.round(Math.abs(m));
     for (const suffix of ['', 'map']) {
@@ -6257,7 +6305,7 @@ function _stopLocally() {
   state.robot.pumpDepth  = 0;
   state.robot.pumpState  = 'idle';
   state.robot.currentCellIdx = 0;
-  state.robot.motors = [0, 0, 0, 0];
+  state.robot.motors = [0, 0];
   state.plannedPath = [];
   setLED('blue', 'Simulation');
   updateButtonStates();
@@ -6351,16 +6399,15 @@ function simulationTick() {
     robot.pumpDepth = robot.pumpState === 'pumping' ? (robot._cellFullDepth ?? 0) : 0;
   }
 
-  // Le robot n'est jamais parfaitement immobile pendant le travail sur une case : courant et
-  // agitation de l'eau par la pompe le font dériver légèrement, les moteurs corrigent en continu.
+  // Pendant le travail sur une case, le robot est posé/ancré au fond par la sonde — comme sur le
+  // vrai robot (STATE_PUMPING coupe les moteurs, voir controlThrusters() dans le firmware), donc
+  // pas de propulsion ici, juste l'immobilité réelle (plus de dérive/correction simulée : avec
+  // seulement 2 moteurs différentiels, il n'y a de toute façon aucune poussée latérale possible
+  // pour corriger une dérive sans pivoter, voir "Propulsion différentielle").
   if (robot.pumpState !== 'idle') {
-    const phase  = robot.currentCellIdx * 0.9137;
-    const t      = robot.elapsedSec;
-    const driftX = Math.sin(t * 0.6  + phase)       * 0.02 + Math.sin(t * 1.7 + phase * 1.4) * 0.012;
-    const driftY = Math.cos(t * 0.45 + phase * 1.2) * 0.02 + Math.sin(t * 2.1 + phase * 0.8) * 0.012;
-    robot.x = targetCell.cx + driftX;
-    robot.y = targetCell.cy + driftY;
-    robot.motors = computeThrustAllocation(-driftX * 6, -driftY * 6, robot.heading);
+    robot.x = targetCell.cx;
+    robot.y = targetCell.cy;
+    robot.motors = [0, 0];
   }
 
   switch (robot.pumpState) {
@@ -6376,7 +6423,7 @@ function simulationTick() {
         robot.pumpDepth      = 0;
         robot.miniCyclesDone = 0;
         robot.pumpTimer      = 0;
-        robot.motors          = [0, 0, 0, 0];
+        robot.motors          = [0, 0];
         // Cible de curage propre à cette case — figée pour toute la durée du travail dessus,
         // dérivée du dernier relevé bathymétrique s'il y en a un (voir getCellBathyBaseline),
         // sinon repli sur la profondeur globale uniforme des paramètres.
@@ -6385,15 +6432,34 @@ function simulationTick() {
         robot._cellFullDepth   = robot._cellResult.water; // point le plus bas atteint par la pompe
         robot._cellPartialDepth = robot._cellBaseline.water; // remontée entre mini-cycles
       } else {
-        const step = params.robotSpeed * dt;
-        const ux = dx / d, uy = dy / d;
-        robot.x += ux * Math.min(step, d);
-        robot.y += uy * Math.min(step, d);
-        // Le cap ne tourne que lors des trajets principalement horizontaux (le long d'une rangée) ;
-        // les changements de rangée (déplacement surtout vertical) sont gérés en translation latérale
-        // pure, sans pivoter — c'est tout l'intérêt des 4 propulseurs holonomes.
-        if (Math.abs(dx) >= Math.abs(dy)) robot.heading = Math.atan2(ux, uy) * 180 / Math.PI;
-        robot.motors = computeThrustAllocation(ux, uy, robot.heading);
+        // Pilotage différentiel (2 moteurs gauche/droite) — même logique que controlThrusters()
+        // dans le firmware réel : le robot pivote vers le cap de la cible tout en avançant
+        // d'autant moins vite qu'il est mal orienté (facteur cos, jamais négatif — pas de marche
+        // arrière "gratuite" pour se recaler), et ne tourne jamais instantanément sur lui-même
+        // comme le ferait un propulseur holonome. Remplace l'ancien déplacement en ligne droite
+        // directe vers la cible (valable seulement avec le montage à 4 propulseurs abandonné).
+        const bearingRad = Math.atan2(dx, dy);
+        let relRad = bearingRad - (robot.heading || 0) * Math.PI / 180;
+        while (relRad > Math.PI)  relRad -= 2 * Math.PI;
+        while (relRad < -Math.PI) relRad += 2 * Math.PI;
+        const relDeg = relRad * 180 / Math.PI;
+
+        const turnRateDegPerSec = 70; // vitesse de pivot plausible, pas de valeur mesurée réelle
+        const turnStep = Math.max(-turnRateDegPerSec * dt, Math.min(turnRateDegPerSec * dt, relDeg));
+        robot.heading = ((robot.heading || 0) + turnStep + 360) % 360;
+
+        const forwardFrac = Math.max(0, Math.cos(relRad));
+        const step = params.robotSpeed * dt * forwardFrac;
+        const moveStep = Math.min(step, d);
+        const headingRad = robot.heading * Math.PI / 180;
+        robot.x += Math.sin(headingRad) * moveStep;
+        robot.y += Math.cos(headingRad) * moveStep;
+
+        const turnFrac = Math.max(-1, Math.min(1, relDeg / 45));
+        robot.motors = [
+          Math.round(Math.max(-100, Math.min(100, (forwardFrac + turnFrac) * 100))),
+          Math.round(Math.max(-100, Math.min(100, (forwardFrac - turnFrac) * 100))),
+        ];
       }
       break;
     }
@@ -6503,7 +6569,7 @@ function finishSimulation() {
   state.robot.state     = 'stopped';
   state.robot.pumpDepth = 0;
   state.robot.pumpState = 'idle';
-  state.robot.motors    = [0, 0, 0, 0];
+  state.robot.motors    = [0, 0];
   setLED('blue', 'Terminé');
   updateButtonStates();
   updateStatus('Travail terminé !', 'Toutes les cases traitées');
