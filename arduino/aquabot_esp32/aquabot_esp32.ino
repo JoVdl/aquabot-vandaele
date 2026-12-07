@@ -5,7 +5,7 @@
  * Matériel :
  *   - ESP32 (cerveau principal)
  *   - ZED-F9P GPS RTK (I2C) + antenne GNSS multi-bande
- *   - Magnétomètre I2C QMC5883L (boussole électronique, cap du robot)
+ *   - Magnétomètre I2C MMC5603 (boussole électronique, cap du robot)
  *   - 2× BTS7960 (drivers propulseurs, 2 vrais moteurs de bateau 12V, pilotage différentiel
  *     gauche/droite — v1 du robot, plus de montage en X à 4 propulseurs)
  *   - 1× BTS7960 (moteur descente/remontée pompe)
@@ -22,7 +22,7 @@
  *   - SparkFun u-blox GNSS v3 (installe bien "v3" par SparkFun Electronics — le fichier
  *     d'en-tête s'appelle SparkFun_u-blox_GNSS_v3.h, pas "...Arduino_Library.h" comme
  *     l'ancienne génération de cette bibliothèque)
- *   - QMC5883LCompass
+ *   - Adafruit MMC56x3 (+ sa dépendance Adafruit Unified Sensor)
  *   - ArduinoJson (v6)
  *   - Adafruit SSD1306 + Adafruit GFX Library (écran OLED)
  *   - WiFi, HTTPClient, WiFiClientSecure (inclus ESP32 Arduino Core)
@@ -33,7 +33,8 @@
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include <SparkFun_u-blox_GNSS_v3.h>
-#include <QMC5883LCompass.h>
+#include <Adafruit_Sensor.h>
+#include <Adafruit_MMC56x3.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 #include <Wire.h>
@@ -45,7 +46,7 @@
 SFE_UBLOX_GNSS gps;
 
 // ── Boussole ──────────────────────────────────────────────────────────
-QMC5883LCompass compass;
+Adafruit_MMC5603 compass = Adafruit_MMC5603(12345);
 
 // ── Écran OLED (état en direct) ─────────────────────────────────────────
 // Partage le bus I2C du GPS/boussole. Adresse 0x3C la plus courante pour un
@@ -338,17 +339,19 @@ int readBathyCurrent() {
 // BOUSSOLE — cap du robot (magnétomètre I2C + repli cap GPS)
 // ─────────────────────────────────────────────────────────────────────
 void compassSetup() {
-  // La bibliothèque QMC5883LCompass ne vérifie jamais si une puce répond réellement à cette
-  // adresse I2C (son init() se contente d'écrire des registres en aveugle) — on fait donc
-  // nous-mêmes la vérification, comme pour le GPS, pour un vrai diagnostic (voir sendTelemetry).
+  // Double vérification : une poignée de main I2C directe (comme pour le GPS, pour un vrai
+  // diagnostic voir sendTelemetry) ET le retour de begin() de la bibliothèque elle-même, qui
+  // pour le MMC5603 (contrairement à l'ancienne QMC5883LCompass) vérifie réellement la puce.
   Wire.beginTransmission(COMPASS_I2C_ADDR);
-  compassReady = (Wire.endTransmission() == 0);
-  compass.init();
+  bool i2cResponds = (Wire.endTransmission() == 0);
+  bool beginOk = compass.begin(COMPASS_I2C_ADDR, &Wire);
+  compassReady = i2cResponds && beginOk;
 }
 
 void readCompass() {
-  compass.read();
-  float heading = compass.getAzimuth() + COMPASS_DECLINATION;
+  sensors_event_t event;
+  compass.getEvent(&event);
+  float heading = atan2f(event.magnetic.y, event.magnetic.x) * 180.0f / PI + COMPASS_DECLINATION;
   // Recoupement : au-dessus d'une vitesse suffisante, le cap GPS (déplacement
   // réel) est plus fiable que la boussole (bruit magnétique, métal embarqué).
   if (gpsValid && gpsSpeed > COMPASS_GPS_SPEED_MIN) heading = gpsHeading;
@@ -1235,8 +1238,8 @@ void setup() {
     Serial.println("[GPS] ZED-F9P OK — " + String(GPS_FREQ) + "Hz");
   }
   compassSetup();
-  Serial.println(compassReady ? "[BOUSSOLE] QMC5883L prête"
-                               : "[BOUSSOLE] QMC5883L non détectée — vérifier câblage I2C");
+  Serial.println(compassReady ? "[BOUSSOLE] MMC5603 prête"
+                               : "[BOUSSOLE] MMC5603 non détectée — vérifier câblage I2C");
 
   // NTRIP Centipède
   connectNTRIP();

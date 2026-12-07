@@ -106,10 +106,12 @@ const uint8_t MOTOR_EN[4]   = { 27, 15,  5, 23 };
 #define GPS_SCL  22
 #define GPS_FREQ  5        // Hz — fréquence de mise à jour position
 
-// ── Boussole électronique (magnétomètre I2C, ex. QMC5883L) ────────────
+// ── Boussole électronique (magnétomètre I2C MMC5603) ──────────────────
 // Partage le même bus I2C que le GPS. Donne le cap du robot à l'arrêt ou à
 // faible vitesse, quand le cap GPS (course over ground) n'est pas fiable.
-#define COMPASS_I2C_ADDR      0x0D
+// Adresse par défaut de la puce MMC5603 (bibliothèque Adafruit_MMC56x3) — ne pas confondre
+// avec 0x0D, l'adresse du QMC5883L initialement visé ici (puce différente, protocole différent).
+#define COMPASS_I2C_ADDR      0x30
 #define COMPASS_DECLINATION   0.0f   // déclinaison magnétique locale, degrés
 #define COMPASS_GPS_SPEED_MIN 0.3f   // m/s — au-dessus, on peut recouper avec le cap GPS
 
