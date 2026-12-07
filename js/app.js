@@ -7377,10 +7377,10 @@ const ROBOT_PARTS = {
     priceLabel: '≈ 8 €', priceValue: 8, buyUrl: 'https://www.gotronic.fr/art-magnetometre-3-axes-mmc5603-ada5579-35829.htm', buyLabel: 'Magnétomètre MMC5603 — Gotronic',
   },
   qwiiccables: {
-    name: 'Câbles Qwiic/STEMMA QT (×2)', category: 'Électronique', parent: 'controlbox',
-    desc: "Le GPS et la boussole utilisent tous les deux un connecteur Qwiic/STEMMA QT (4 broches à clipser, standard commun SparkFun/Adafruit) — mais ni l'ESP32 ni l'écran OLED n'en ont, donc il faut un premier câble « Qwiic vers fils volants » pour relier l'ESP32 (broches 21/22 = SDA/SCL + 3.3V/GND) au GPS, puis un câble Qwiic-Qwiic pour chaîner la boussole derrière le GPS (chaque module Qwiic a une entrée et une sortie, prévu pour ça). Composant jamais compté dans les versions précédentes de cette liste.",
-    specs: [['Câble 1 (ESP32→GPS)', 'Qwiic/STEMMA QT → fils volants femelles (QW-4CF) — 2,10 € — réf. Gotronic 49154'], ['Câble 2 (GPS→boussole)', 'Qwiic/STEMMA QT → Qwiic/STEMMA QT, 50mm (QW-4MM50) — 1,55 € — réf. Gotronic 49155']],
-    priceLabel: '≈ 3,65 € pour les deux', priceValue: 4, buyUrl: 'https://www.gotronic.fr/art-cordon-qwiic-stemma-qt-qw-4cf-31377.htm', buyLabel: 'Câble 1 : Qwiic → fils volants — Gotronic (câble 2 en specs ci-dessus, même boutique)',
+    name: 'Câble Qwiic/STEMMA QT', category: 'Électronique', parent: 'controlbox',
+    desc: "Le GPS (kit ArduSimple) se branche maintenant en fils classiques sur l'ESP32, pas en Qwiic — seule la boussole garde un connecteur Qwiic/STEMMA QT. Un seul câble « Qwiic vers fils volants » suffit donc pour la relier au même bus I2C partagé (GPIO21/22) que le GPS. Le 2ème câble envisagé plus tôt (chaînage Qwiic-Qwiic GPS→boussole) n'a plus d'utilité depuis le changement de carte GPS.",
+    specs: [['Câble (ESP32↔boussole)', 'Qwiic/STEMMA QT → fils volants femelles (QW-4CF) — 2,10 € — réf. Gotronic 49154']],
+    priceLabel: '≈ 2,10 €', priceValue: 2, buyUrl: 'https://www.gotronic.fr/art-cordon-qwiic-stemma-qt-qw-4cf-31377.htm', buyLabel: 'Câble Qwiic → fils volants — Gotronic',
   },
   connectivity: {
     name: 'Routeur 4G (NTRIP + liaison app)', category: 'Électronique', parent: 'controlbox',
