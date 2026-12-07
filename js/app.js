@@ -604,7 +604,9 @@ function setRobotMode(mode) {
 }
 
 // Envoyer une commande vers le robot via Firestore
-function sendRobotCommand(cmd) {
+// `extra` : champs supplémentaires à fusionner dans le document (ex. manualLeft/manualPump...
+// pour cmd==="manual", voir sendManualCommand()).
+function sendRobotCommand(cmd, extra) {
   if (!USE_CLOUD || !state.pond) return;
   const doc = {
     command:   cmd,
@@ -635,10 +637,17 @@ function sendRobotCommand(cmd) {
     doc.miniCycles       = params.miniCycles;
     doc.pumpFlow         = params.pumpFlow;
   }
+  if (extra) Object.assign(doc, extra);
   window.db.collection('aquabot_commands').doc(ROBOT_ID)
     .set(doc)
     .catch(e => reportFirestoreError(e, 'Robot command error'));
-  showToast(cmd === 'assign' ? `Robot alloué à « ${state.pond.name} »` : `Commande "${cmd}" envoyée au robot`, 'success');
+  // Les commandes "manual" sont réémises en continu (toutes les ~900ms) tant que le mode manuel
+  // est ouvert, pour respecter le watchdog 2s du firmware — un toast à chaque envoi spammerait
+  // l'utilisateur, donc on les passe sous silence (les vrais changements d'action restent
+  // visibles directement sur les boutons du panneau, voir manualToggle()/manualPress()).
+  if (cmd !== 'manual') {
+    showToast(cmd === 'assign' ? `Robot alloué à « ${state.pond.name} »` : `Commande "${cmd}" envoyée au robot`, 'success');
+  }
 }
 
 // Alloue le robot (unique pour l'instant, voir ROBOT_ID) à l'étang ouvert, sans démarrer de
@@ -652,6 +661,92 @@ function assignRobotToPond() {
   // le prochain aller-retour de télémétrie pour refléter la réaffectation.
   _robotPresenceData = { ..._robotPresenceData, pondId: state.pond.id, pondName: state.pond.name, robotState: 'stopped' };
   updateRobotPresenceUI();
+}
+
+// ── Mode manuel ──────────────────────────────────────────────────────────────
+// Pilotage direct fonction par fonction (déplacement, pompe, malaxeur, montée/descente pompe
+// et sonde bathy), pour tester le robot sur le terrain sans lancer un vrai chantier — voir
+// STATE_MANUAL côté firmware. Le firmware remet tout à l'arrêt si aucune commande "manual"
+// fraîche n'arrive depuis plus de 2s (MANUAL_TIMEOUT_MS) : on en réémet donc une en continu
+// tant que le panneau est ouvert, à un rythme plus rapide que ce délai (MANUAL_SEND_MS).
+const MANUAL_SEND_MS = 900;
+let _manualState = { left: 0, right: 0, pump: false, mixer: false, lift: 'stop', bathyLift: 'stop' };
+let _manualSendInterval = null;
+
+function openManualMode() {
+  if (!USE_CLOUD || state.robotMode !== 'real') { showToast('Le mode manuel nécessite le mode "Robot réel"', 'error'); return; }
+  if (!state.pond) { showToast('Sélectionnez un étang d\'abord', 'error'); return; }
+  _manualState = { left: 0, right: 0, pump: false, mixer: false, lift: 'stop', bathyLift: 'stop' };
+  document.getElementById('manualPumpBtn')?.classList.remove('btn-success');
+  document.getElementById('manualMixerBtn')?.classList.remove('btn-success');
+  const pumpBtn = document.getElementById('manualPumpBtn');
+  if (pumpBtn) pumpBtn.textContent = '⭘ Pompe : à l\'arrêt';
+  const mixerBtn = document.getElementById('manualMixerBtn');
+  if (mixerBtn) mixerBtn.textContent = '⭘ Malaxeur : à l\'arrêt';
+  document.getElementById('manualModeOverlay').style.display = 'flex';
+  sendManualCommand();
+  _manualSendInterval = setInterval(sendManualCommand, MANUAL_SEND_MS);
+}
+
+function closeManualMode() {
+  if (_manualSendInterval) { clearInterval(_manualSendInterval); _manualSendInterval = null; }
+  const overlay = document.getElementById('manualModeOverlay');
+  if (overlay) overlay.style.display = 'none';
+  sendRobotCommand('manual_exit');
+}
+
+function sendManualCommand() {
+  sendRobotCommand('manual', {
+    manualLeft:      _manualState.left,
+    manualRight:     _manualState.right,
+    manualPump:      _manualState.pump,
+    manualMixer:     _manualState.mixer,
+    manualLift:      _manualState.lift,
+    manualBathyLift: _manualState.bathyLift,
+  });
+}
+
+// Déplacement : maintenu (pointerdown/up/leave) — relâcher coupe immédiatement les moteurs
+// plutôt que d'attendre le watchdog firmware, pour un ressenti réactif.
+function manualPress(btn) {
+  _manualState.left  = parseInt(btn.dataset.ml, 10) || 0;
+  _manualState.right = parseInt(btn.dataset.mr, 10) || 0;
+  sendManualCommand();
+}
+function manualRelease() {
+  _manualState.left = 0;
+  _manualState.right = 0;
+  sendManualCommand();
+}
+function manualStopMove() { manualRelease(); }
+
+// Pompe / malaxeur : bascule simple on/off (reste actif jusqu'au prochain clic, contrairement
+// au déplacement et aux vérins qui ne sont actifs que maintenus).
+function manualToggle(which) {
+  if (which === 'pump') {
+    _manualState.pump = !_manualState.pump;
+    const btn = document.getElementById('manualPumpBtn');
+    btn.textContent = _manualState.pump ? '⬤ Pompe : en marche' : '⭘ Pompe : à l\'arrêt';
+    btn.classList.toggle('btn-success', _manualState.pump);
+  } else if (which === 'mixer') {
+    _manualState.mixer = !_manualState.mixer;
+    const btn = document.getElementById('manualMixerBtn');
+    btn.textContent = _manualState.mixer ? '⬤ Malaxeur : en marche' : '⭘ Malaxeur : à l\'arrêt';
+    btn.classList.toggle('btn-success', _manualState.mixer);
+  }
+  sendManualCommand();
+}
+
+// Vérins (portique pompe / sonde bathy) : maintenu, comme le déplacement — pas de capteur de
+// position absolue côté firmware (uniquement détection fond/haut par courant en mode auto),
+// donc on positionne "à vue" en maintenant descendre/monter jusqu'à la hauteur voulue.
+function manualJogPress(which, dir) {
+  _manualState[which] = dir;
+  sendManualCommand();
+}
+function manualJogRelease(which) {
+  _manualState[which] = 'stop';
+  sendManualCommand();
 }
 
 // ── Présence du robot (connecté / hors ligne) ──────────────────────────────
@@ -668,6 +763,7 @@ const ROBOT_STATE_LABELS = {
   pumping: 'curage en cours',
   paused:  'en pause',
   stopped: 'à l’arrêt',
+  manual:  'mode manuel',
 };
 let _robotLastSeenAt   = null;
 let _robotPresenceData = null;

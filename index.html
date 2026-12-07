@@ -12,7 +12,7 @@
       document.documentElement.setAttribute('data-theme', theme);
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=136">
+  <link rel="stylesheet" href="css/style.css?v=137">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
   <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" crossorigin=""/>
 </head>
@@ -33,7 +33,7 @@
         <span class="logo-title">AquaBot <span class="logo-company">Vandaele</span></span>
         <!-- Numéro de version — à incrémenter de 1 à chaque push vers main (voir CLAUDE.md),
              pour que l'utilisateur voie en un coup d'œil si son appareil a la dernière version. -->
-        <span class="logo-version" id="appVersion">v136</span>
+        <span class="logo-version" id="appVersion">v137</span>
       </div>
     </div>
     <div class="header-status">
@@ -251,6 +251,10 @@
               <button class="btn btn-secondary btn-sm" id="btnAssignRobot" onclick="assignRobotToPond()"
                       style="width:100%;margin-top:6px" title="Alloue le robot à cet étang sans démarrer de chantier — pour le positionner/tester manuellement">
                 📍 Allouer le robot ici
+              </button>
+              <button class="btn btn-secondary btn-sm" id="btnManualMode" onclick="openManualMode()"
+                      style="width:100%;margin-top:6px" title="Pilotage direct fonction par fonction (déplacement, pompe, malaxeur, vérins) — pour tester le robot sur le terrain">
+                🕹 Mode manuel
               </button>
               <div class="robot-presence" id="robotPresence">
                 <div class="robot-presence-dot robot-presence-unknown" id="robotPresenceDot"></div>
@@ -1014,6 +1018,74 @@
     </div>
   </div>
 
+  <!-- ── MODE MANUEL — pilotage direct fonction par fonction (tests sur le terrain) ── -->
+  <div id="manualModeOverlay" class="modal-overlay" style="display:none" onclick="if(event.target===this) closeManualMode()">
+    <div class="modal-card manual-mode-card">
+      <div class="modal-header">
+        <div>
+          <h3>🕹 Mode manuel</h3>
+          <div class="modal-subtitle">Chaque bouton n'agit que tant qu'il est maintenu</div>
+        </div>
+        <button class="modal-close" onclick="closeManualMode()" aria-label="Fermer">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="manual-section">
+          <div class="manual-section-label">Déplacement</div>
+          <div class="manual-dpad">
+            <button class="manual-dpad-btn manual-dpad-up" data-ml="160" data-mr="160"
+                    onpointerdown="manualPress(this)" onpointerup="manualRelease()" onpointerleave="manualRelease()" onpointercancel="manualRelease()">▲ Avance</button>
+            <div class="manual-dpad-mid">
+              <button class="manual-dpad-btn manual-dpad-left" data-ml="-120" data-mr="120"
+                      onpointerdown="manualPress(this)" onpointerup="manualRelease()" onpointerleave="manualRelease()" onpointercancel="manualRelease()">◀ Pivote</button>
+              <button class="manual-dpad-btn manual-dpad-stop" onclick="manualStopMove()">■</button>
+              <button class="manual-dpad-btn manual-dpad-right" data-ml="120" data-mr="-120"
+                      onpointerdown="manualPress(this)" onpointerup="manualRelease()" onpointerleave="manualRelease()" onpointercancel="manualRelease()">Pivote ▶</button>
+            </div>
+            <button class="manual-dpad-btn manual-dpad-down" data-ml="-160" data-mr="-160"
+                    onpointerdown="manualPress(this)" onpointerup="manualRelease()" onpointerleave="manualRelease()" onpointercancel="manualRelease()">▼ Recule</button>
+          </div>
+        </div>
+
+        <div class="popover-sep"></div>
+
+        <div class="manual-section">
+          <div class="manual-section-label">Pompe &amp; malaxeur</div>
+          <div class="manual-toggle-row">
+            <button id="manualPumpBtn" class="btn btn-secondary btn-sm" onclick="manualToggle('pump')">⭘ Pompe : à l'arrêt</button>
+            <button id="manualMixerBtn" class="btn btn-secondary btn-sm" onclick="manualToggle('mixer')">⭘ Malaxeur : à l'arrêt</button>
+          </div>
+        </div>
+
+        <div class="popover-sep"></div>
+
+        <div class="manual-section">
+          <div class="manual-section-label">Hauteur pompe (portique)</div>
+          <div class="manual-jog-row">
+            <button class="btn btn-sm btn-secondary"
+                    onpointerdown="manualJogPress('lift','descend')" onpointerup="manualJogRelease('lift')" onpointerleave="manualJogRelease('lift')" onpointercancel="manualJogRelease('lift')">▼ Descendre</button>
+            <button class="btn btn-sm btn-secondary"
+                    onpointerdown="manualJogPress('lift','ascend')" onpointerup="manualJogRelease('lift')" onpointerleave="manualJogRelease('lift')" onpointercancel="manualJogRelease('lift')">▲ Monter</button>
+          </div>
+        </div>
+
+        <div class="manual-section">
+          <div class="manual-section-label">Sonde bathymétrique</div>
+          <div class="manual-jog-row">
+            <button class="btn btn-sm btn-secondary"
+                    onpointerdown="manualJogPress('bathyLift','descend')" onpointerup="manualJogRelease('bathyLift')" onpointerleave="manualJogRelease('bathyLift')" onpointercancel="manualJogRelease('bathyLift')">▼ Descendre</button>
+            <button class="btn btn-sm btn-secondary"
+                    onpointerdown="manualJogPress('bathyLift','ascend')" onpointerup="manualJogRelease('bathyLift')" onpointerleave="manualJogRelease('bathyLift')" onpointercancel="manualJogRelease('bathyLift')">▲ Monter</button>
+          </div>
+        </div>
+
+        <div class="manual-hint">Sécurité : si l'app perd la liaison plus de 2 secondes (bouton relâché hors de l'écran, perte réseau…), le robot se remet automatiquement à l'arrêt tout seul.</div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-danger" onclick="closeManualMode()" style="width:100%">⏹ Quitter le mode manuel</button>
+      </div>
+    </div>
+  </div>
+
 </div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js" crossorigin=""></script>
@@ -1033,6 +1105,6 @@
     window.db = firebase.firestore();
   } catch(e) { console.warn("Firebase init failed:", e.message); }
 </script>
-<script src="js/app.js?v=136"></script>
+<script src="js/app.js?v=137"></script>
 </body>
 </html>

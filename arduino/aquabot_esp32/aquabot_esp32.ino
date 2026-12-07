@@ -79,11 +79,24 @@ enum RobotState {
   STATE_ASCENDING,
   STATE_PAUSED,
   STATE_DONE,
-  STATE_ERROR
+  STATE_ERROR,
+  STATE_MANUAL  // pilotage manuel direct (tests) — voir pollCommands()/robotTick()
 };
 
 RobotState robotState    = STATE_IDLE;
 RobotState stateBeforePause = STATE_IDLE;
+
+// ── Mode manuel (tests) ─────────────────────────────────────────────────
+// Dernière consigne manuelle reçue, appliquée directement par robotTick() en STATE_MANUAL —
+// sans passer par la machine à états autonome (pas de GPS/cible, juste ce qu'on demande).
+int    manualLeft = 0, manualRight = 0;        // -255..255, repris tels quels sur les moteurs
+bool   manualPumpOn = false, manualMixerOn = false;
+String manualLiftCmd      = "stop";            // "descend" / "ascend" / "stop" — levage pompe
+String manualBathyLiftCmd = "stop";            // idem levage sonde bathymétrique
+unsigned long lastManualCmdMs = 0;
+#define MANUAL_TIMEOUT_MS 2000  // coupure de sécurité si plus aucune commande fraîche n'arrive
+                                // (ex. coupure réseau) — tout s'arrête plutôt que de continuer
+                                // indéfiniment sur la dernière consigne reçue
 
 // ── État sonde bathymétrique — exclusif du curage (voir bathyTick) ────
 // Ne tourne que si robotState == STATE_IDLE, et un START de curage est refusé tant que
@@ -605,6 +618,7 @@ void oledUpdate() {
     case STATE_ASCENDING:  oled.println("pompage"); break;
     case STATE_PAUSED:     oled.println("pause");   break;
     case STATE_DONE:       oled.println("termine"); break;
+    case STATE_MANUAL:     oled.println("manuel");  break;
     default:               oled.println("?");       break;
   }
 
@@ -777,6 +791,29 @@ void pollCommands() {
     Serial.println("[ASSIGN] " + currentPondName);
   }
 
+  // ── MANUAL ────────────────────────────────────────────────────────
+  // Mode test : pilotage direct moteur par moteur (déplacement, pompe, malaxeur, montée/descente
+  // pompe et sonde bathy), pour vérifier le câblage/fonctionnement sans lancer un vrai cycle de
+  // curage. Accessible depuis IDLE/DONE ou en restant en MANUAL (commandes répétées pendant
+  // qu'un bouton est maintenu dans l'app) — refusé en pleine manip (MOVING/DESCENDING/PUMPING/
+  // ASCENDING) ou pendant un relevé bathymétrique, comme START.
+  else if (cmd == "manual" && (robotState == STATE_IDLE || robotState == STATE_DONE || robotState == STATE_MANUAL)
+           && bathyState == BATHY_IDLE) {
+    robotState     = STATE_MANUAL;
+    manualLeft     = atoi(fields["manualLeft"]["integerValue"]  | "0");
+    manualRight    = atoi(fields["manualRight"]["integerValue"] | "0");
+    manualPumpOn   = (fields["manualPump"]["booleanValue"]  | false);
+    manualMixerOn  = (fields["manualMixer"]["booleanValue"] | false);
+    manualLiftCmd      = fields["manualLift"]["stringValue"]      | "stop";
+    manualBathyLiftCmd  = fields["manualBathyLift"]["stringValue"] | "stop";
+    lastManualCmdMs = millis();
+  }
+
+  // ── MANUAL_EXIT ───────────────────────────────────────────────────
+  else if (cmd == "manual_exit") {
+    resetRobotJob();
+  }
+
   // ── BATHY_START ───────────────────────────────────────────────────
   // Relevé bathymétrique — parcourt bathyPath (même format que plannedPath) et mesure la
   // profondeur d'eau/vase à chaque case. Refusé pendant un curage (robotState != STATE_IDLE).
@@ -839,6 +876,7 @@ void sendTelemetry() {
     case STATE_ASCENDING: robotStateStr = "pumping";   break;
     case STATE_PAUSED:    robotStateStr = "paused";    break;
     case STATE_DONE:      robotStateStr = "stopped";   break;
+    case STATE_MANUAL:    robotStateStr = "manual";    break;
     default:              robotStateStr = "stopped";   break;
   }
 
@@ -923,9 +961,12 @@ float computeInstantPowerW() {
     float frac = min(1.0f, fabsf(motorThrust[i]) / 255.0f);
     thrustersW += POWER_THRUSTER_MAX_W * powf(frac, 1.5f);
   }
-  bool pumpActive  = (robotState == STATE_DESCENDING || robotState == STATE_PUMPING || robotState == STATE_ASCENDING);
-  bool winchActive = (robotState == STATE_DESCENDING || robotState == STATE_ASCENDING);
-  bool bathyActive = (bathyState == BATHY_DESCENDING || bathyState == BATHY_ASCENDING);
+  bool pumpActive  = (robotState == STATE_DESCENDING || robotState == STATE_PUMPING || robotState == STATE_ASCENDING)
+                   || (robotState == STATE_MANUAL && manualPumpOn);
+  bool winchActive = (robotState == STATE_DESCENDING || robotState == STATE_ASCENDING)
+                   || (robotState == STATE_MANUAL && manualLiftCmd != "stop");
+  bool bathyActive = (bathyState == BATHY_DESCENDING || bathyState == BATHY_ASCENDING)
+                   || (robotState == STATE_MANUAL && manualBathyLiftCmd != "stop");
   return thrustersW + (pumpActive ? POWER_PUMP_W : 0) + (winchActive ? POWER_WINCH_W : 0)
        + (bathyActive ? POWER_BATHY_W : 0) + POWER_ELECTRONICS_W;
 }
@@ -941,6 +982,38 @@ void robotTick(float dt) {
   if (robotState == STATE_PUMPING) volumePumped += (p_pumpFlow / 60.0f) * dt;
 
   switch (robotState) {
+
+    // ── Pilotage manuel direct (tests) ─────────────────────────────
+    // Applique telle quelle la dernière consigne reçue (voir pollCommands()), sans aucune
+    // logique de navigation/état autonome — sortie uniquement par "manual_exit" ou "stop".
+    case STATE_MANUAL: {
+      if (millis() - lastManualCmdMs > MANUAL_TIMEOUT_MS) {
+        manualLeft = 0; manualRight = 0;
+        manualPumpOn = false; manualMixerOn = false;
+        manualLiftCmd = "stop"; manualBathyLiftCmd = "stop";
+      }
+
+      motorThrust[0] = constrain((float)manualLeft,  -MAX_PWM, MAX_PWM);
+      motorThrust[1] = constrain((float)manualRight, -MAX_PWM, MAX_PWM);
+      for (int i = 0; i < 2; i++) {
+        float mag = fabsf(motorThrust[i]);
+        if (mag < MIN_PWM) { motorStop(i); motorThrust[i] = 0; }
+        else if (motorThrust[i] >= 0) motorForward(i, (int)mag);
+        else                          motorReverse(i, (int)mag);
+      }
+
+      if (manualPumpOn) pumpOn(); else pumpOff();
+      if (manualMixerOn) mixerOn(); else mixerOff();
+
+      if (manualLiftCmd == "descend")      pumpMotorDescend(PUMP_PWM_DESCENT);
+      else if (manualLiftCmd == "ascend")  pumpMotorAscend(PUMP_PWM_ASCENT);
+      else                                  pumpMotorStop();
+
+      if (manualBathyLiftCmd == "descend")     bathyMotorDescend(BATHY_PWM_DESCENT);
+      else if (manualBathyLiftCmd == "ascend") bathyMotorAscend(BATHY_PWM_ASCENT);
+      else                                      bathyMotorStop();
+      break;
+    }
 
     // ── Déplacement vers la case cible ────────────────────────────
     case STATE_MOVING: {

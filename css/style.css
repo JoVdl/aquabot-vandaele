@@ -1020,6 +1020,27 @@ svg { display: block; }
 .modal-close:hover { background: var(--bg-card-2); color: var(--text-1); }
 .modal-body { padding: 16px 18px; overflow-y: auto; }
 .modal-footer { padding: 12px 18px 16px; }
+
+/* ============================================================
+   MODE MANUEL
+   ============================================================ */
+.manual-mode-card { max-width: 380px; }
+.manual-section { margin-bottom: 14px; }
+.manual-section:last-of-type { margin-bottom: 0; }
+.manual-section-label { font-size: 11px; font-weight: 700; color: var(--text-2); margin-bottom: 8px; text-transform: uppercase; letter-spacing: .02em; }
+.manual-dpad { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.manual-dpad-mid { display: flex; align-items: center; gap: 8px; }
+.manual-dpad-btn {
+  background: var(--bg-card-2); color: var(--text-1); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); font-weight: 700; font-size: 13px; cursor: pointer;
+  padding: 14px 18px; min-width: 64px; user-select: none; touch-action: none;
+}
+.manual-dpad-btn:active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.manual-dpad-stop { color: var(--danger); border-color: var(--danger); min-width: 44px; padding: 14px; }
+.manual-dpad-stop:active { background: var(--danger); color: #fff; }
+.manual-toggle-row, .manual-jog-row { display: flex; gap: 8px; }
+.manual-toggle-row .btn, .manual-jog-row .btn { flex: 1; touch-action: none; }
+.manual-hint { font-size: 11px; color: var(--text-3); margin-top: 14px; line-height: 1.4; }
 .recap-3d-wrap { margin-bottom: 14px; }
 .recap-3d-label { font-size: 11px; font-weight: 700; color: var(--text-2); margin-bottom: 6px; }
 .recap-3d-row { display: flex; gap: 8px; }
