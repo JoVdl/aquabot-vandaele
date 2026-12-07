@@ -6,7 +6,8 @@
  *   - ESP32 (cerveau principal)
  *   - ZED-F9P GPS RTK (I2C) + antenne GNSS multi-bande
  *   - Magnétomètre I2C QMC5883L (boussole électronique, cap du robot)
- *   - 4× BTS7960 (drivers propulseurs, montage en X aux 4 coins)
+ *   - 2× BTS7960 (drivers propulseurs, 2 vrais moteurs de bateau 12V, pilotage différentiel
+ *     gauche/droite — v1 du robot, plus de montage en X à 4 propulseurs)
  *   - 1× BTS7960 (moteur descente/remontée pompe)
  *   - 1× BTS7960 (moteur sonde bathymétrique — même mécanisme, actionneur séparé)
  *   - Capteur courant (GPIO 34) pour détection fond/haut pompe
@@ -191,6 +192,9 @@ Vec2 gpsToLocal(double lat, double lng) {
 // MOTEURS
 // ─────────────────────────────────────────────────────────────────────
 void motorSetup() {
+  // Initialise les 4 emplacements même si seuls [0]/[1] (gauche/droite) sont utilisés pour
+  // l'instant — sans danger (sorties inutilisées simplement mises à 0), et ça garde la
+  // réactivation d'un montage à 4 propulseurs triviale plus tard si besoin.
   for (int i = 0; i < 4; i++) {
     ledcAttach(MOTOR_RPWM[i], 5000, 8);
     ledcAttach(MOTOR_LPWM[i], 5000, 8);
@@ -240,7 +244,7 @@ void motorStop(int i) {
 }
 
 void stopAllMotors() {
-  for (int i = 0; i < 4; i++) motorStop(i);
+  for (int i = 0; i < 2; i++) motorStop(i); // 2 moteurs (gauche/droite), voir controlThrusters()
   pumpMotorStop();
   bathyMotorStop();
 }
@@ -327,15 +331,18 @@ void readCompass() {
 }
 
 // ─────────────────────────────────────────────────────────────────────
-// CONTRÔLE DE POSITION PAR PROPULSEURS (GPS + boussole)
+// CONTRÔLE DE POSITION — 2 MOTEURS EN DIFFÉRENTIEL (GPS + boussole)
 //
-// Principe : calculer le cap et la distance vers la cible, exprimer ce
-// vecteur dans le repère du robot (via le cap boussole), puis répartir la
-// poussée sur les 4 propulseurs montés en X. Aucun pivot n'est nécessaire :
-// le montage holonome permet de translater directement vers la cible
-// depuis l'orientation courante du robot.
+// Version 1 du robot : 2 vrais moteurs de bateau 12V (gauche/droite, voir MOTOR_RPWM/LPWM dans
+// config.h), pas 4 propulseurs en X comme avant. Principe du pilotage différentiel (comme un
+// char ou un bateau à 2 moteurs) : on pivote en faisant tourner les 2 moteurs en sens contraire
+// (KP_TURN), on avance en les faisant tourner ensemble (KP_THRUST) — la poussée avant est
+// réduite proportionnellement au cosinus de l'erreur de cap, pour que le robot priorise le
+// pivotement quand il est mal orienté plutôt que d'avancer de travers. Contrairement à l'ancien
+// montage en X, pas de translation latérale pure : pour se décaler sur le côté, le robot doit
+// d'abord pivoter vers la cible.
 // ─────────────────────────────────────────────────────────────────────
-float motorThrust[4] = {0, 0, 0, 0}; // dernière poussée appliquée par propulseur (-255..255), pour la télémétrie
+float motorThrust[4] = {0, 0, 0, 0}; // [0]=gauche, [1]=droite (-255..255, pour la télémétrie) — [2]/[3] inutilisés (2 moteurs seulement)
 
 void controlThrusters() {
   if (!gpsValid || !compassReady) { stopAllMotors(); return; }
@@ -344,22 +351,22 @@ void controlThrusters() {
   float distToTarget = dist2D(currentPos, targetPos);
   if (distToTarget < ARRIVAL_THRESHOLD) { stopAllMotors(); return; }
 
-  float bearingToTarget = atan2f(dx, dy);              // radians, 0 = Nord
+  float bearingToTarget = atan2f(dx, dy);                        // radians, 0 = Nord
   float relRad = bearingToTarget - currentHeading * PI / 180.0f; // cible, repère robot
+  while (relRad > PI)  relRad -= 2 * PI;                         // normalisé en -180°..+180°
+  while (relRad < -PI) relRad += 2 * PI;                         // (nécessaire ici pour KP_TURN,
+                                                                  // inutile avant avec cos/sin seuls)
+  float relDeg = relRad * 180.0f / PI; // >0 = cible à droite → pivoter à droite
 
-  float thrustMag = constrain(distToTarget * KP_THRUST, MIN_PWM, MAX_PWM);
-  float surge = cosf(relRad) * thrustMag; // avant(+)/arrière(-), repère robot
-  float sway  = sinf(relRad) * thrustMag; // droite(+)/gauche(-), repère robot
+  float forward = constrain(distToTarget * KP_THRUST, 0.0f, MAX_PWM) * max(0.0f, cosf(relRad));
+  float turn     = constrain(relDeg * KP_TURN, -MAX_PWM, MAX_PWM);
 
-  const float k = 0.70710678f; // cos(45°) — géométrie des propulseurs en X
-  float thrust[4] = {
-    (surge - sway) * k, // AV-G
-    (surge + sway) * k, // AV-D
-    (surge + sway) * k, // AR-G
-    (surge - sway) * k, // AR-D
+  float thrust[2] = {
+    forward + turn, // gauche — pousse plus fort que la droite pour pivoter à droite
+    forward - turn, // droite
   };
 
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < 2; i++) {
     motorThrust[i] = constrain(thrust[i], -MAX_PWM, MAX_PWM);
     float mag = fabsf(motorThrust[i]);
     if (mag < MIN_PWM) { motorStop(i); motorThrust[i] = 0; continue; }

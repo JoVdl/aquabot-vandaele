@@ -33,12 +33,13 @@
 #define NTRIP_AUTH_B64    "Y2VudGlwZWRlOmNlbnRpcGVkZQ=="
 
 // ── Broches propulseurs BTS7960 ────────────────────────────────────────
-// 4 propulseurs bidirectionnels montés aux 4 coins de la plateforme, en
-// configuration X (45° de l'axe avant-arrière) : AV-G, AV-D, AR-G, AR-D.
-// Ce montage holonome permet d'avancer/reculer/translater latéralement et
-// de pivoter indépendamment — utile pour tenir position pendant le pompage.
-// RPWM = poussée avant (sens du propulseur), LPWM = poussée arrière (inversé)
-const uint8_t MOTOR_RPWM[4] = { 25, 32, 16, 18 };
+// Version 1 du robot : 2 vrais moteurs de bateau 12V, en différentiel gauche/droite (comme un
+// char ou un bateau à 2 moteurs) — plus de montage en X à 4 propulseurs. On réutilise les 2
+// premières broches de l'ancien tableau à 4 (celles de l'époque des treuils, jamais changées
+// depuis), donc AR-G/AR-D (indices 2/3) restent câblées mais inutilisées pour l'instant — on
+// pourra les réactiver si on repasse à 4 propulseurs plus tard.
+// RPWM = poussée avant, LPWM = poussée arrière
+const uint8_t MOTOR_RPWM[4] = { 25, 32, 16, 18 };  // [0]=GAUCHE, [1]=DROITE
 const uint8_t MOTOR_LPWM[4] = { 26, 33, 17, 19 };
 const uint8_t MOTOR_EN[4]   = { 27, 15,  5, 23 };
 
@@ -104,12 +105,14 @@ const uint8_t MOTOR_EN[4]   = { 27, 15,  5, 23 };
 #define COMPASS_GPS_SPEED_MIN 0.3f   // m/s — au-dessus, on peut recouper avec le cap GPS
 
 // ── Paramètres de contrôle ────────────────────────────────────────────
-// Pas de contrôle de cap actif : les 4 propulseurs en X permettent d'avancer
-// dans n'importe quelle direction (translation pure) depuis l'orientation
-// courante du robot, sans avoir besoin de pivoter — la boussole sert
-// uniquement à convertir le cap (monde) vers le repère du robot.
+// Pilotage différentiel (2 moteurs) : le robot pivote vers la cible (KP_TURN) tout en avançant
+// d'autant moins vite qu'il est mal orienté (voir controlThrusters()) — contrairement à
+// l'ancien montage en X, pas de translation latérale pure, il faut pivoter pour se décaler.
 #define ARRIVAL_THRESHOLD   0.15f  // m — distance pour considérer la case atteinte
-#define KP_THRUST           120.0f // gain proportionnel avance/translation (PWM par mètre d'erreur)
+#define KP_THRUST           120.0f // gain proportionnel avance (PWM par mètre d'erreur)
+#define KP_TURN              2.0f  // gain proportionnel de virage (PWM par degré de cap d'erreur)
+                                    // — à ajuster à l'essai : trop fort = oscille/zigzague,
+                                    // trop faible = met du temps à se réaligner
 #define MIN_PWM             55     // PWM minimum pour démarrer les propulseurs
 #define MAX_PWM             200    // PWM maximum
 
