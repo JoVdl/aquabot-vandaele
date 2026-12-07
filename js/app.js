@@ -7353,10 +7353,10 @@ const ROBOT_PARTS = {
     priceLabel: '≈ 11 €', priceValue: 11, buyUrl: 'https://www.amazon.fr/Espressif-d%C3%A9veloppement-ESP32-DEVKITC-l%C3%A9valuation-ESP32-WROOM-32D/dp/B07G1867ZX', buyLabel: 'ESP32-DevKitC — Amazon.fr',
   },
   drivers: {
-    name: 'Pilote moteur BTS7960 (×1, sonde bathy)', category: 'Électronique', parent: 'controlbox',
-    desc: "Un pont en H par moteur à commander indépendamment en sens et en puissance. Besoin total de 4 canaux (2 propulsion + levage pompe + levage sonde, voir arduino/aquabot_esp32/config.h), mais 3 sont déjà couverts par du matériel existant : la carte JZ2404D1 (driver 2 canaux, déjà câblée sur les 2 moteurs de propulsion) et le BTS7960 déjà branché sur le levage de la pompe. Il ne manque donc qu'1 seul BTS7960, pour le levage de la sonde bathymétrique.",
-    specs: [['Courant max', '43 A'], ['Commande', 'PWM (RPWM / LPWM)'], ['Déjà en stock', '2 canaux propulsion (carte JZ2404D1) + 1 levage pompe (BTS7960 existant)'], ['À acheter', '1 seul, pour le levage de la sonde bathymétrique']],
-    priceLabel: '≈ 9 €', priceValue: 9, buyUrl: 'https://www.amazon.fr/BTS7960B-puissance-conducteur-voiture-intelligente/dp/B00GKF8966', buyLabel: 'BTS7960 43A — Amazon.fr',
+    name: 'Pilotes moteurs BTS7960 (×3)', category: 'Électronique', parent: 'controlbox',
+    desc: "Un pont en H par moteur à commander indépendamment en sens et en puissance. Besoin total de 4 canaux (2 propulsion + levage pompe + levage sonde, voir arduino/aquabot_esp32/config.h) : 1 est déjà couvert par le BTS7960 existant sur le levage de la pompe. Une carte rouge (4 sorties, probablement « JZ2404D1 ») câblée à l'origine sur 2 moteurs de portail pourrait couvrir la propulsion, mais ses specs réelles (ampérage) n'ont pas pu être vérifiées (référence introuvable en recherche) — par prudence (coût négligeable face au risque de surchauffe/casse sous la charge réelle des moteurs de bateau), on prend 3 BTS7960 neufs (43A, déjà éprouvés sur cette carte) pour la propulsion + la sonde bathy, et on garde la carte rouge de côté en solution de secours.",
+    specs: [['Courant max', '43 A'], ['Commande', 'PWM (RPWM / LPWM)'], ['Déjà en stock', '1 (levage pompe)'], ['À acheter', '3 (propulsion gauche + droite, levage sonde bathy)']],
+    priceLabel: '≈ 9 € / pièce → 27 € pour 3', priceValue: 27, buyUrl: 'https://www.amazon.fr/BTS7960B-puissance-conducteur-voiture-intelligente/dp/B00GKF8966', buyLabel: 'BTS7960 43A — Amazon.fr',
   },
   relay: {
     name: 'Relais SSR pompe (230V)', category: 'Électronique', parent: 'controlbox',
