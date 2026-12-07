@@ -760,6 +760,7 @@ function robotPresenceDetailsHTML(t) {
   if (t.currentCellIdx) lines.push(`🧩 Case ${t.currentCellIdx}`);
   if (t.energyWh !== undefined) lines.push(`⚡ ${t.energyWh.toFixed(0)} Wh consommés`);
   if (t.volumePumped !== undefined && t.volumePumped > 0) lines.push(`💧 ${t.volumePumped.toFixed(0)} L pompés`);
+  if (t.mixerOn !== undefined) lines.push(`🌀 Malaxeur : ${t.mixerOn ? 'en marche' : 'à l\'arrêt'}`);
   // Diagnostic matériel — uniquement ce que le firmware peut réellement vérifier (une poignée
   // de main I2C) : les 6 moteurs BTS7960 n'ont pas de capteur de retour (pas de courant mesuré
   // sur les propulseurs), donc on ne peut pas dire s'ils sont réellement débranchés, seulement
@@ -7328,6 +7329,12 @@ const ROBOT_PARTS = {
     specs: [['Option 1 (secteur à proximité)', 'Rallonge étanche IP44 extérieure, 25m, câble H07RN-F'], ['Option 2 (pas de secteur)', 'Groupe électrogène ≥ 2,5-3 kW (pic démarrage pompe), indicatif 300-600 €, à dimensionner selon le modèle de pompe retenu']],
     priceLabel: '≈ 109 € (rallonge, si secteur dispo) — sinon 300-600 € (groupe électrogène)', priceValue: 109, buyUrl: 'https://www.auchan.fr/brennenstuhl-rallonge-electrique-brennenstuhl-garant-ip44-25m-exterieure/pr-9cc17679-af03-44dc-8108-7fb630c53ccb', buyLabel: 'Rallonge étanche IP44 25m Brennenstuhl — Auchan.fr',
   },
+  mixer: {
+    name: 'Malaxeur électrique (230V)', category: 'Curage',
+    desc: "Placé en entrée de pompe pour remettre la vase en suspension avant aspiration — composant entièrement absent des versions précédentes de cette liste. Alimenté par une sortie 230V déjà prévue sur la caisse électrique (relais dédié, distinct de celui de la pompe) — ne tourne que pendant le pompage proprement dit (robot au fond), à l'arrêt dès que le robot remonte, même entre deux mini-cycles, pour qu'il ne chauffe pas à vide (voir arduino/aquabot_esp32.ino, mixerOn()/mixerOff()).",
+    specs: [['Alimentation', '230V, relais dédié (distinct de la pompe)'], ['Commande', 'Automatique — actif uniquement pendant le pompage']],
+    priceLabel: '≈ 90 €', priceValue: 90, buyUrl: 'https://www.auchan.fr/powerplus-melangeur-malaxeur-1200w-peinture-enduit/pr-8cbcd234-b11d-4bc2-a259-9d3a4f48d050', buyLabel: 'POWERPLUS Mélangeur malaxeur 1200W — Auchan.fr',
+  },
   hose: {
     name: 'Tuyau de refoulement (plat toile)', category: 'Curage',
     desc: "Tuyau plat en toile (type tuyau incendie, comme sur la pompe réelle), enroulable pour le stockage — achemine la vase pompée jusqu'à la zone de dépôt définie sur la berge (voir onglet Étangs), posé au sol, sans flotter.",
@@ -7746,7 +7753,7 @@ function robotZoomAt(px, py, factor) {
   v.zoom = newZoom;
 }
 
-const ROBOT_TOP_LEVEL_PARTS = ['hull', 'frame', 'mast', 'gps', 'controlbox', 'batterycharger', 'thrusters', 'liftmotor', 'pump', 'pumppower', 'hose', 'bathyprobe'];
+const ROBOT_TOP_LEVEL_PARTS = ['hull', 'frame', 'mast', 'gps', 'controlbox', 'batterycharger', 'thrusters', 'liftmotor', 'pump', 'pumppower', 'mixer', 'hose', 'bathyprobe'];
 
 // ============================================================
 // ROBOT PROCUREMENT — suivi d'achat des composants (onglet Robot)

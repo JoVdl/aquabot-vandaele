@@ -47,6 +47,15 @@ const uint8_t MOTOR_EN[4]   = { 27, 15,  5, 23 };
 #define PUMP_PIN  4        // HIGH = pompe ON, LOW = pompe OFF
 #define PUMP_ACTIVE_HIGH true
 
+// ── Malaxeur 230V (en entrée de pompe) ─────────────────────────────────
+// Relais déjà prévu/câblé (sortie 230V existante) — ne tourne que quand la pompe est au fond
+// en train de pomper (STATE_PUMPING), à l'arrêt dès que le robot remonte (même entre deux
+// mini-cycles d'une même case) pour qu'il ne reste pas à chauffer pour rien, voir robotTick().
+// Broche réutilisée parmi celles libérées par le passage à 2 propulseurs (ancien EN du 3ème
+// propulseur, AR-G) — à réaffecter si les 4 propulseurs sont un jour remis en service.
+#define MIXER_PIN  5
+#define MIXER_ACTIVE_HIGH true
+
 // ── 5ème moteur : descente/remontée pompe (BTS7960) ───────────────────
 // ⚠ Broches à confirmer selon câblage réel
 #define PUMP_MOTOR_RPWM  13   // descente (RPWM → lâcher cable portique)

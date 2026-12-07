@@ -13,6 +13,7 @@
  *   - Capteur courant (GPIO 34) pour détection fond/haut pompe
  *   - Capteur courant (GPIO 35) pour détection interface vase / fond dur sonde bathymétrique
  *   - Relais SSR 230V (pompe)
+ *   - Relais 230V (malaxeur en entrée de pompe — actif uniquement pendant le pompage)
  *   - Hotspot 4G (WiFi vers Firebase + Centipède NTRIP)
  *   - Écran OLED I2C 128×64 (SSD1306, adresse 0x3C) — état en direct, optionnel : si absent
  *     ou non détecté au démarrage, le sketch continue sans lui (voir oledSetup())
@@ -192,16 +193,21 @@ Vec2 gpsToLocal(double lat, double lng) {
 // MOTEURS
 // ─────────────────────────────────────────────────────────────────────
 void motorSetup() {
-  // Initialise les 4 emplacements même si seuls [0]/[1] (gauche/droite) sont utilisés pour
-  // l'instant — sans danger (sorties inutilisées simplement mises à 0), et ça garde la
-  // réactivation d'un montage à 4 propulseurs triviale plus tard si besoin.
+  // RPWM/LPWM initialisés sur les 4 emplacements même si seuls [0]/[1] (gauche/droite) sont
+  // utilisés pour l'instant — sans danger (sorties inutilisées simplement mises à 0), et ça
+  // garde la réactivation d'un montage à 4 propulseurs triviale plus tard si besoin.
+  // EN en revanche seulement pour [0]/[1] : MOTOR_EN[2] (GPIO5) sert maintenant de MIXER_PIN
+  // (voir config.h) — le piloter ici comme une broche d'activation moteur serait trompeur et
+  // lui imposerait un état HIGH transitoire au démarrage avant que mixerOff() ne le reprenne.
   for (int i = 0; i < 4; i++) {
     ledcAttach(MOTOR_RPWM[i], 5000, 8);
     ledcAttach(MOTOR_LPWM[i], 5000, 8);
-    pinMode(MOTOR_EN[i], OUTPUT);
-    digitalWrite(MOTOR_EN[i], HIGH);
     ledcWrite(MOTOR_RPWM[i], 0);
     ledcWrite(MOTOR_LPWM[i], 0);
+  }
+  for (int i = 0; i < 2; i++) {
+    pinMode(MOTOR_EN[i], OUTPUT);
+    digitalWrite(MOTOR_EN[i], HIGH);
   }
   // 5ème moteur : descente/remontée pompe
   ledcAttach(PUMP_MOTOR_RPWM, 5000, 8);
@@ -224,6 +230,9 @@ void motorSetup() {
 
   pinMode(PUMP_PIN, OUTPUT);
   digitalWrite(PUMP_PIN, LOW);
+
+  pinMode(MIXER_PIN, OUTPUT);
+  digitalWrite(MIXER_PIN, LOW);
 }
 
 // Pousse le propulseur i vers l'avant (poussée positive)
@@ -251,6 +260,11 @@ void stopAllMotors() {
 
 void pumpOn()  { digitalWrite(PUMP_PIN, PUMP_ACTIVE_HIGH ? HIGH : LOW); }
 void pumpOff() { digitalWrite(PUMP_PIN, PUMP_ACTIVE_HIGH ? LOW : HIGH); }
+
+// Malaxeur en entrée de pompe — uniquement pendant STATE_PUMPING (robot au fond), voir robotTick()
+bool mixerActive = false; // suivi pour la télémétrie (voir sendTelemetry())
+void mixerOn()  { mixerActive = true;  digitalWrite(MIXER_PIN, MIXER_ACTIVE_HIGH ? HIGH : LOW); }
+void mixerOff() { mixerActive = false; digitalWrite(MIXER_PIN, MIXER_ACTIVE_HIGH ? LOW : HIGH); }
 
 // ── Moteur descente/remontée pompe ────────────────────────────────────
 // Rampe progressive : pumpMotorPwm monte de PUMP_PWM_START vers targetPwm
@@ -622,6 +636,7 @@ String fsB(bool b)         { return String("{\"booleanValue\":") + (b?"true":"fa
 void resetRobotJob() {
   stopAllMotors();
   pumpOff();
+  mixerOff();
   pumpDepth      = 0;
   miniCyclesDone = 0;
   currentCellIdx = 0;
@@ -870,6 +885,7 @@ void sendTelemetry() {
     "\"accuracy\":"      + fsD(reportAcc)    + ","
     "\"robotState\":"    + fsS(robotStateStr) + ","
     "\"pumpState\":"     + fsS(pumpStateStr)  + ","
+    "\"mixerOn\":"       + fsB(mixerActive)   + ","
     "\"pumpDepth\":"     + fsD(pumpDepth)     + ","
     "\"pumpTimer\":"     + fsD(pumpTimer)     + ","
     "\"energyWh\":"      + fsD(energyWh)      + ","
@@ -957,6 +973,7 @@ void robotTick(float dt) {
         pumpTimer  = 0;
         pumpFullAscent = false;
         pumpOn();
+        mixerOn();
         robotState = STATE_PUMPING;
         Serial.println("[POMPE] ON — cycle " + String(miniCyclesDone + 1) + "/" + String(p_miniCycles)
                        + (bottomDetected ? " (courant)" : " (profondeur)"));
@@ -968,6 +985,10 @@ void robotTick(float dt) {
     case STATE_PUMPING: {
       pumpTimer += dt;
       if (pumpTimer >= p_pumpTime) {
+        // Contrairement à la pompe (qui reste allumée entre deux mini-cycles d'une même case,
+        // voir plus bas), le malaxeur s'arrête à CHAQUE remontée, même partielle — il ne fait
+        // rien hors de la vase, autant le laisser se reposer/refroidir entre deux passages.
+        mixerOff();
         miniCyclesDone++;
         if (miniCyclesDone < p_miniCycles) {
           pumpFullAscent = false;
