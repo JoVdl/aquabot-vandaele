@@ -7236,7 +7236,7 @@ const ROBOT_PARTS = {
     desc: "Grosse caisse en fer montée sur un support surélevé, à l'extrémité arrière de l'armature centrale, posée EN TRAVERS du robot sur les 2 longerons intérieurs du couloir central, regroupant les batteries et toute l'électronique de pilotage — cliquez sur « Ouvrir la caisse » ci-dessous pour voir chaque composant à l'intérieur.",
     specs: [['Dimensions', '85 × 35 × 35 cm'], ['Position', 'Support surélevé, en travers, extrémité arrière de l\'armature'], ['Protection', 'IP65 / IP67'], ['Contenu', "Batterie, ESP32, 6× pilotes moteurs, relais pompe, capteurs de courant, boussole, routeur 4G, convertisseur 12V→5V, connecteurs étanches"]],
     priceLabel: '≈ 486 € (coffret seul, indicatif)', priceValue: 486, buyUrl: 'https://www.achat-electrique.com/fr/3201-coffret-electrique-en-polyester-etanche-ip66-800x600x300-porte-vitree-avec-auvent-ide.html', buyLabel: 'Coffret polyester étanche IP66, 80×60×30cm — achat-electrique.com',
-    composite: true, subParts: ['battery', 'esp32', 'drivers', 'relay', 'currentsensors', 'compass', 'connectivity', 'buckconverter', 'connectors'],
+    composite: true, subParts: ['battery', 'esp32', 'drivers', 'relay', 'currentsensors', 'compass', 'connectivity', 'buckconverter', 'connectors', 'qwiiccables'],
   },
   esp32: {
     name: 'Microcontrôleur ESP32-WROOM-32', category: 'Électronique', parent: 'controlbox',
@@ -7245,10 +7245,10 @@ const ROBOT_PARTS = {
     priceLabel: '≈ 11 €', priceValue: 11, buyUrl: 'https://www.amazon.fr/Espressif-d%C3%A9veloppement-ESP32-DEVKITC-l%C3%A9valuation-ESP32-WROOM-32D/dp/B07G1867ZX', buyLabel: 'ESP32-DevKitC — Amazon.fr',
   },
   drivers: {
-    name: 'Pilotes moteurs BTS7960 (×6)', category: 'Électronique', parent: 'controlbox',
-    desc: "Un pont en H par moteur à commander indépendamment en sens et en puissance — PAS seulement les 4 propulseurs (avant-gauche, avant-droit, arrière-gauche, arrière-droit) : le moteur de levage de la pompe et celui de la sonde bathymétrique en utilisent chacun un aussi (voir arduino/aquabot_esp32/config.h, « 5ème » et « 6ème moteur ») — 6 au total, pas 4 (erreur corrigée dans cette liste). Pour les propulseurs, ce montage permet de translater latéralement et de pivoter sur place sans gouvernail, utile pour tenir position pendant le pompage.",
-    specs: [['Courant max', '43 A (très au-dessus du besoin réel des propulseurs — voir « Propulseurs »)'], ['Commande', 'PWM (RPWM / LPWM)'], ['Quantité', '6 (4 propulseurs + levage pompe + levage sonde)']],
-    priceLabel: '≈ 9 € / pièce → 54 € pour 6', priceValue: 54, buyUrl: 'https://www.amazon.fr/BTS7960B-puissance-conducteur-voiture-intelligente/dp/B00GKF8966', buyLabel: 'BTS7960 43A — Amazon.fr',
+    name: 'Pilotes moteurs BTS7960 (×4)', category: 'Électronique', parent: 'controlbox',
+    desc: "Un pont en H par moteur à commander indépendamment en sens et en puissance. Depuis le passage à 2 moteurs de bateau en pilotage différentiel (gauche/droite) à la place des 4 propulseurs en X, il n'en faut plus que 4 au total : 2 pour la propulsion + le moteur de levage de la pompe + celui de la sonde bathymétrique (voir arduino/aquabot_esp32/config.h, « 5ème » et « 6ème moteur »).",
+    specs: [['Courant max', '43 A (large marge pour 2 vrais moteurs de bateau 12V — voir « Propulseurs »)'], ['Commande', 'PWM (RPWM / LPWM)'], ['Quantité', '4 (2 propulsion + levage pompe + levage sonde)']],
+    priceLabel: '≈ 9 € / pièce → 36 € pour 4', priceValue: 36, buyUrl: 'https://www.amazon.fr/BTS7960B-puissance-conducteur-voiture-intelligente/dp/B00GKF8966', buyLabel: 'BTS7960 43A — Amazon.fr',
   },
   relay: {
     name: 'Relais SSR pompe (230V)', category: 'Électronique', parent: 'controlbox',
@@ -7267,6 +7267,12 @@ const ROBOT_PARTS = {
     desc: "Donne le cap du robot à l'arrêt ou à faible vitesse, quand le cap GPS (course over ground) n'est pas fiable. ⚠ Un magnétomètre est sensible au métal : à monter le plus loin possible de l'armature en acier et des moteurs/batterie (idéalement en haut du mât GPS, pas dans la caisse électrique en acier) — sinon le cap lu peut être faux sans que rien ne le signale. Le clone GY-273/GY-271 (QMC5883L) initialement listé n'a plus de lien fiable (annonce eBay supprimée) et ce marché mélange souvent deux puces différentes sous la même référence (HMC5883L arrêtée vs QMC5883L) — remplacé par un module de marque identifiée chez un revendeur français, au prix d'un petit ajustement du firmware (adresse I2C différente de celle codée dans config.h pour le QMC5883L).",
     specs: [['Interface', 'I2C (Qwiic/STEMMA QT — même connecteur que le GPS)'], ['Montage', 'À distance du métal/des moteurs (ex. haut du mât GPS), pas dans la caisse acier'], ['⚠ Firmware', 'config.h cible l\'adresse I2C du QMC5883L (0x0D) — à adapter pour le MMC5603']],
     priceLabel: '≈ 8 €', priceValue: 8, buyUrl: 'https://www.gotronic.fr/art-magnetometre-3-axes-mmc5603-ada5579-35829.htm', buyLabel: 'Magnétomètre MMC5603 — Gotronic',
+  },
+  qwiiccables: {
+    name: 'Câbles Qwiic/STEMMA QT (×2)', category: 'Électronique', parent: 'controlbox',
+    desc: "Le GPS et la boussole utilisent tous les deux un connecteur Qwiic/STEMMA QT (4 broches à clipser, standard commun SparkFun/Adafruit) — mais ni l'ESP32 ni l'écran OLED n'en ont, donc il faut un premier câble « Qwiic vers fils volants » pour relier l'ESP32 (broches 21/22 = SDA/SCL + 3.3V/GND) au GPS, puis un câble Qwiic-Qwiic pour chaîner la boussole derrière le GPS (chaque module Qwiic a une entrée et une sortie, prévu pour ça). Composant jamais compté dans les versions précédentes de cette liste.",
+    specs: [['Câble 1', 'Qwiic/STEMMA QT → fils volants (breadboard jumper)'], ['Câble 2', 'Qwiic/STEMMA QT → Qwiic/STEMMA QT (chaînage)']],
+    priceLabel: '≈ 4-8 € pour les deux', priceValue: 6, buyLabel: 'Pas de lien précis vérifié — chercher « câble Qwiic breadboard jumper » et « câble Qwiic 50mm » (SparkFun/Adafruit, revendeurs : Gotronic, RobotShop, Mouser)',
   },
   connectivity: {
     name: 'Routeur 4G (NTRIP + liaison app)', category: 'Électronique', parent: 'controlbox',
@@ -7299,10 +7305,10 @@ const ROBOT_PARTS = {
     priceLabel: '≈ 43 €', priceValue: 43, buyUrl: 'https://www.gotronic.fr/art-chargeur-de-batterie-ac38-26913.htm', buyLabel: 'Chargeur de batterie AC38 — Gotronic',
   },
   thrusters: {
-    name: 'Propulseurs (×4, N/S/E/O)', category: 'Propulsion',
-    desc: "4 moteurs de barque électriques 12V façon torpille (corps profilé noir, arbre de fixation vertical, safran sous le nez, hélice 3 pales — comme le modèle réel), placés dans les espaces libres du robot plutôt que sous les flotteurs : un à l'avant et un à l'arrière dans le couloir central (au-delà des flotteurs), un à gauche et un à droite dans l'espace entre les 2 flotteurs de chaque ponton. Cette disposition permet d'avancer, de translater latéralement et de pivoter sur place, sans gouvernail. ⚠ Le budget énergie de l'app (onglet Énergie) suppose 55W max par propulseur (≈4,6A sous 12V) — un vrai moteur hors-bord électrique de barque tire souvent bien plus (plusieurs dizaines d'ampères). Au choix du modèle réel : soit prendre un petit moteur dans ce budget (ex. moteur CC à hélice, pas un vrai hors-bord), soit augmenter `thrusterMaxW` dans les paramètres de l'app pour rester cohérent avec l'autonomie annoncée.",
-    specs: [['Type', 'Moteur de barque électrique 12V (façon torpille, hélice 3 pales)'], ['Budget électrique (app)', '≈ 55 W / moteur max (≈4,6 A sous 12V) — à faire correspondre au modèle choisi'], ['Commande', 'Pont en H BTS7960'], ['Disposition', 'Avant / Arrière / Gauche / Droit (espaces libres)']],
-    priceLabel: '≈ 40-60 € / pièce (indicatif, à vérifier contre le budget 55W ci-dessus)', priceValue: 200, buyUrl: 'https://www.gotronic.fr/cat-moteurs-cc-1089.htm', buyLabel: 'Moteurs CC étanches — Gotronic (catalogue, pas un modèle précis)',
+    name: 'Propulseurs (×2, pilotage différentiel)', category: 'Propulsion',
+    desc: "V1 du robot : 2 moteurs de bateau 12V (déjà achetés par le client) montés gauche/droite, pilotés en différentiel (comme un char ou un bateau à 2 moteurs) — plus de montage en X à 4 propulseurs. Il reste à prévoir, pour chaque moteur : un kit arbre flexible + étambot (passage étanche de coque) + hélice, puisque le moteur reste au sec à l'intérieur du robot et seul l'arbre traverse la coque (contrairement à un vrai moteur de pêche, étanche d'un bloc). ⚠ Vérifier que le diamètre d'arbre du kit correspond à celui des moteurs achetés (souvent 3,175mm/1/8\" en modélisme RC). Le budget énergie de l'app (`thrusterMaxW`, actuellement 55W) reste à ajuster une fois la puissance réelle des 2 moteurs connue.",
+    specs: [['Type', '2 moteurs de bateau 12V (déjà en stock)'], ['Reste à acheter', 'Kit arbre flexible + étambot + hélice (×2), diamètre d\'arbre à vérifier'], ['Commande', 'Pont en H BTS7960 (×2)'], ['Disposition', 'Gauche / Droite, pilotage différentiel']],
+    priceLabel: '≈ 45-120 €/kit arbre+étambot+hélice → 90-240 € pour 2 (moteurs déjà achetés, hors budget)', priceValue: 150, buyLabel: 'Pas de lien précis vérifié pour le kit arbre/étambot/hélice — chercher « kit arbre flexible étambot hélice bateau RC » (eBay, boutiques modélisme RC) selon le diamètre d\'arbre de tes moteurs',
   },
   liftmotor: {
     name: 'Motoréducteur de levage (×2)', category: 'Curage',
