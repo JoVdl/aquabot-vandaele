@@ -7327,6 +7327,12 @@ const ROBOT_PARTS = {
     specs: [['Hauteur', '≈ 0,7 m au-dessus du pont'], ['Matériau', 'Aluminium ou inox']],
     buyLabel: 'Fabrication sur mesure',
   },
+  gpsantenna: {
+    name: 'Antenne GNSS + câble U.FL', category: 'Navigation',
+    desc: "Le module GPS-RTK2 (ZED-F9P) n'inclut pas d'antenne — il expose un connecteur U.FL, à relier à une antenne GNSS externe (magnétique, à poser en haut du mât GPS) via un câble SMA→U.FL. Sans elle, le récepteur ne capte rien.",
+    specs: [['Option économique', 'Antenne L1 simple bande (SMA) — suffisante avec les corrections RTK (Centipède)'], ['Option précision', 'Antenne L1/L2 double bande (SMA) — meilleure tenue du fix RTK, mais ≈ 7× le prix'], ['Adaptateur', 'Câble SMA → U.FL (150mm), nécessaire dans les deux cas']],
+    priceLabel: '≈ 18 € (antenne simple bande + adaptateur)', priceValue: 18, buyUrl: 'https://www.sparkfun.com/gps-gnss-magnetic-mount-antenna-3m-sma.html', buyLabel: 'Antenne GNSS SMA (simple bande) — SparkFun',
+  },
   gps: {
     name: 'Récepteur GPS RTK (ZED-F9P)', category: 'Navigation',
     desc: "Positionnement centimétrique en temps réel (RTK), corrections reçues via NTRIP (réseau Centipède) — voir arduino/aquabot_esp32/config.h. C'est lui qui permet au robot de suivre précisément le quadrillage de cases planifié. Il existe un successeur plus performant (u-blox ZED-X20P, triple bande L1/L2/L5, fix plus rapide, positionnement possible sans station de base via PPP) mais à plus du double du prix — un vrai gain surtout en ville/sous couvert végétal dense ; pour un usage en plein ciel avec corrections NTRIP déjà en place (notre cas), le ZED-F9P reste le meilleur rapport précision/prix.",
@@ -7373,8 +7379,8 @@ const ROBOT_PARTS = {
   qwiiccables: {
     name: 'Câbles Qwiic/STEMMA QT (×2)', category: 'Électronique', parent: 'controlbox',
     desc: "Le GPS et la boussole utilisent tous les deux un connecteur Qwiic/STEMMA QT (4 broches à clipser, standard commun SparkFun/Adafruit) — mais ni l'ESP32 ni l'écran OLED n'en ont, donc il faut un premier câble « Qwiic vers fils volants » pour relier l'ESP32 (broches 21/22 = SDA/SCL + 3.3V/GND) au GPS, puis un câble Qwiic-Qwiic pour chaîner la boussole derrière le GPS (chaque module Qwiic a une entrée et une sortie, prévu pour ça). Composant jamais compté dans les versions précédentes de cette liste.",
-    specs: [['Câble 1', 'Qwiic/STEMMA QT → fils volants (breadboard jumper)'], ['Câble 2', 'Qwiic/STEMMA QT → Qwiic/STEMMA QT (chaînage)']],
-    priceLabel: '≈ 4-8 € pour les deux', priceValue: 6, buyLabel: 'Pas de lien précis vérifié — chercher « câble Qwiic breadboard jumper » et « câble Qwiic 50mm » (SparkFun/Adafruit, revendeurs : Gotronic, RobotShop, Mouser)',
+    specs: [['Câble 1 (ESP32→GPS)', 'Flexible Qwiic Cable - Female Jumper (4-pin) — ≈ 1,85 $'], ['Câble 2 (GPS→boussole)', 'Flexible Qwiic Cable - 50mm — ≈ 1,43 $']],
+    priceLabel: '≈ 3 $ pour les deux (+ port, hors UE)', priceValue: 3, buyUrl: 'https://www.sparkfun.com/flexible-qwiic-cable-female-jumper-4-pin.html', buyLabel: 'Câble 1 : Qwiic → fils volants — SparkFun (câble 2 en specs ci-dessus, même boutique)',
   },
   connectivity: {
     name: 'Routeur 4G (NTRIP + liaison app)', category: 'Électronique', parent: 'controlbox',
@@ -7854,7 +7860,7 @@ function robotZoomAt(px, py, factor) {
   v.zoom = newZoom;
 }
 
-const ROBOT_TOP_LEVEL_PARTS = ['hull', 'frame', 'mast', 'gps', 'controlbox', 'batterycharger', 'thrusters', 'liftmotor', 'pump', 'pumppower', 'mixer', 'hose', 'bathyprobe'];
+const ROBOT_TOP_LEVEL_PARTS = ['hull', 'frame', 'mast', 'gps', 'gpsantenna', 'controlbox', 'batterycharger', 'thrusters', 'liftmotor', 'pump', 'pumppower', 'mixer', 'hose', 'bathyprobe'];
 
 // ============================================================
 // ROBOT PROCUREMENT — suivi d'achat des composants (onglet Robot)
