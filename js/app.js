@@ -7374,8 +7374,8 @@ const ROBOT_PARTS = {
   connectivity: {
     name: 'Routeur 4G (NTRIP + liaison app)', category: 'Électronique', parent: 'controlbox',
     desc: "Fournit le WiFi auquel l'ESP32 se connecte (voir config.h, « WiFi hotspot 4G ») pour recevoir les corrections RTK (NTRIP/Centipède) et dialoguer avec cette application via Firebase — sans lui, pas de connexion internet au bord de l'étang. Composant manquant dans les versions précédentes de cette liste (on supposait un téléphone en point d'accès, pas toujours pratique en continu).",
-    specs: [['Alternative gratuite', 'Point d\'accès WiFi d\'un smartphone (fonctionne, mais monopolise le téléphone + sa batterie)'], ['Carte SIM', 'Data uniquement, forfait séparé non inclus dans ce prix']],
-    priceLabel: '≈ 90 € (+ forfait data séparé)', priceValue: 90, buyUrl: 'https://www.ldlc.com/fiche/PB00181022.html', buyLabel: 'TP-Link M7350 4G — LDLC',
+    specs: [['Alternative gratuite', 'Point d\'accès WiFi d\'un smartphone (fonctionne, mais monopolise le téléphone + sa batterie)'], ['Carte SIM', 'Data uniquement, forfait séparé non inclus dans ce prix'], ['⚠ Ancien choix (M7350)', 'En rupture de stock chez LDLC et modèle 2015 — remplacé par le M7005, plus récent (WiFi 6) et moins cher']],
+    priceLabel: '≈ 40 €', priceValue: 40, buyUrl: 'https://www.amazon.fr/dp/B0GP336GYL', buyLabel: 'TP-Link M7005 4G (WiFi 6) — Amazon',
   },
   buckconverter: {
     name: 'Convertisseur 12V → 5V/3.3V', category: 'Électronique', parent: 'controlbox',
