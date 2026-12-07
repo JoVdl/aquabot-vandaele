@@ -7414,7 +7414,7 @@ const ROBOT_PARTS = {
   },
   esp32: {
     name: 'Microcontrôleur ESP32-WROOM-32', category: 'Électronique', parent: 'controlbox',
-    desc: "Le cerveau du robot : pilote les 4 propulseurs, la pompe et la sonde bathymétrique, lit le GPS et la boussole, et communique avec cette application via WiFi/Firebase.",
+    desc: "Le cerveau du robot : pilote les 2 propulseurs (différentiel gauche/droite), la pompe et la sonde bathymétrique, lit le GPS et la boussole, et communique avec cette application via WiFi/Firebase.",
     specs: [['CPU', 'Dual-core 240 MHz'], ['WiFi', '802.11 b/g/n'], ['E/S utilisées', 'PWM ×6 (propulseurs), I2C (GPS/boussole), ADC (courant)']],
     priceLabel: '≈ 11 €', priceValue: 11, buyUrl: 'https://www.amazon.fr/Espressif-d%C3%A9veloppement-ESP32-DEVKITC-l%C3%A9valuation-ESP32-WROOM-32D/dp/B07G1867ZX', buyLabel: 'ESP32-DevKitC — Amazon.fr',
   },
@@ -7468,7 +7468,7 @@ const ROBOT_PARTS = {
   },
   battery: {
     name: 'Batterie 12V (décharge lente)', category: 'Alimentation', parent: 'controlbox',
-    desc: "Alimente l'électronique et les 4 propulseurs. La pompe (230V, 1800W) est alimentée séparément — voir l'onglet Énergie pour le dimensionnement complet, elle domine largement le bilan électrique du robot.",
+    desc: "Alimente l'électronique et les 2 propulseurs. La pompe (230V, 1800W) est alimentée séparément — voir l'onglet Énergie pour le dimensionnement complet, elle domine largement le bilan électrique du robot.",
     specs: [['Tension', '12V'], ['Capacité', '100 Ah'], ['Type', 'Gel / décharge lente']],
     priceLabel: '≈ 259 €', priceValue: 259, buyUrl: 'https://www.amazon.fr/Batterie-100ah-12v-d%C3%A9charge-Lente-ULTIMATRON/dp/B08QV9FRSB', buyLabel: 'Batterie Gel 100Ah — Amazon.fr',
   },
@@ -7551,7 +7551,8 @@ function robotProject(x, y, z, thetaRad, tiltRad) {
 // Géométrie de chaque pièce (mètres, approximative — modèle schématique cliquable, pas un CAO
 // fidèle au trait près) d'après la photo fournie par le client (plateforme à flotteurs
 // modulaires, mât central GPS/électronique, propulseur(s) immergé(s)) et le câblage réel
-// (arduino/aquabot_esp32/config.h : 4 propulseurs en X, pompe 1800W/220V, sonde bathymétrique).
+// (arduino/aquabot_esp32/config.h : 2 propulseurs différentiel gauche/droite, pompe 1800W/220V,
+// sonde bathymétrique).
 function buildRobotBoxes(boxOpen) {
   const boxes = [];
   const push = (cx, cy, cz, hx, hy, hz, color, partId) => boxes.push({ cx, cy, cz, hx, hy, hz, color, partId });
@@ -7671,15 +7672,13 @@ function buildRobotBoxes(boxOpen) {
     push(bx0 - bhx * 0.2, by0 + bhy * 0.55,  bz - bhz * 0.5, 0.011, 0.011, 0.006, '#7c3aed', 'compass');
   }
 
-  // 4 propulseurs façon "torpille" (photo réelle : corps profilé noir, arbre de fixation
-  // vertical, safran sous le nez, hélice 3 pales) — dans les espaces libres du robot (nord/sud
-  // dans le couloir central au-delà des flotteurs, est/ouest dans l'espace entre les 2 flotteurs
-  // de chaque ponton), pas sous les flotteurs eux-mêmes.
+  // 2 propulseurs façon "torpille" (photo réelle : corps profilé noir, arbre de fixation
+  // vertical, safran sous le nez, hélice 3 pales) — montés à l'arrière (poupe), un par ponton,
+  // pilotage différentiel gauche/droite (v1 du robot, plus de montage en X à 4 propulseurs, voir
+  // controlThrusters() dans le firmware et "Propulsion différentielle").
   const thrusterMounts = [
-    { x: 0, y: robotHalfY, axis: 'y', sign: 1 },    // nord (avant)
-    { x: 0, y: -robotHalfY, axis: 'y', sign: -1 },  // sud (arrière)
-    { x: fCenterX, y: 0, axis: 'x', sign: 1 },      // est (droit)
-    { x: -fCenterX, y: 0, axis: 'x', sign: -1 },    // ouest (gauche)
+    { x: -fCenterX, y: -robotHalfY, axis: 'y', sign: -1 }, // gauche (arrière)
+    { x: fCenterX,  y: -robotHalfY, axis: 'y', sign: -1 }, // droite (arrière)
   ];
   for (const { x: mx, y: my, axis, sign } of thrusterMounts) {
     const place = (u, v, z, hu, hv, hz, color) => {
