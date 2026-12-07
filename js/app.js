@@ -7327,17 +7327,17 @@ const ROBOT_PARTS = {
     specs: [['Hauteur', '≈ 0,7 m au-dessus du pont'], ['Matériau', 'Aluminium ou inox']],
     buyLabel: 'Fabrication sur mesure',
   },
-  gpsantenna: {
-    name: 'Antenne GNSS + câble U.FL', category: 'Navigation',
-    desc: "Le module GPS-RTK2 (ZED-F9P) n'inclut pas d'antenne — il expose un connecteur U.FL, à relier à une antenne GNSS externe (magnétique, à poser en haut du mât GPS) via un adaptateur U.FL→SMA. Sans elle, le récepteur ne capte rien.",
-    specs: [['Antenne', 'GPS/GNSS SMA magnétique, active, 28dB, câble 5m — réf. Gotronic 32456'], ['Adaptateur', 'U.FL → SMA femelle (150mm) — réf. Gotronic 32293, obligatoire (le module a un connecteur U.FL, pas SMA)']],
-    priceLabel: '≈ 24,70 € (antenne 19,90 € + adaptateur 4,80 €)', priceValue: 25, buyUrl: 'https://www.gotronic.fr/art-antenne-gps-sma-sma960-20941.htm', buyLabel: 'Antenne GPS SMA — Gotronic (+ adaptateur U.FL→SMA en specs)',
+  gpsheaders: {
+    name: 'Headers Arduino (non soudés)', category: 'Navigation',
+    desc: "La carte simpleRTK2B (ci-dessous) est livrée sans broches soudées — nécessaire pour accéder physiquement aux broches SDA/SCL/GND/5V_IN. À souder soi-même (ou prendre la variante \"HS\" déjà soudée si disponible sur la page, en remplacement de cet accessoire).",
+    specs: [['Contenu', 'Jeu de headers 2,54mm à souder sur la carte GPS']],
+    priceLabel: '5 €', priceValue: 5, buyUrl: 'https://www.ardusimple.com/product/simplertk2b-basic-starter-kit-ip65/', buyLabel: 'Arduino Headers Kit (accessoire, même page que le kit GPS) — ArduSimple',
   },
   gps: {
-    name: 'Récepteur GPS RTK (ZED-F9P)', category: 'Navigation',
-    desc: "Positionnement centimétrique en temps réel (RTK), corrections reçues via NTRIP (réseau Centipède) — voir arduino/aquabot_esp32/config.h. C'est lui qui permet au robot de suivre précisément le quadrillage de cases planifié. Il existe un successeur plus performant (u-blox ZED-X20P, triple bande L1/L2/L5, fix plus rapide, positionnement possible sans station de base via PPP) mais à plus du double du prix — un vrai gain surtout en ville/sous couvert végétal dense ; pour un usage en plein ciel avec corrections NTRIP déjà en place (notre cas), le ZED-F9P reste le meilleur rapport précision/prix.",
-    specs: [['Puce', 'u-blox ZED-F9P'], ['Précision', '≈ 1-2 cm (RTK fixe)'], ['Interface', 'I2C'], ['Fréquence', "jusqu'à 5 Hz"], ['Successeur plus performant', 'ZED-X20P (triple bande, PPP) — ≈ 2× le prix, pas nécessaire ici']],
-    priceLabel: '≈ 230 €', priceValue: 230, buyUrl: 'https://www.sparkfun.com/sparkfun-gps-rtk2-board-zed-f9p-qwiic-gps-15136.html', buyLabel: 'SparkFun GPS-RTK2 (ZED-F9P)',
+    name: 'Kit GPS RTK (ArduSimple simpleRTK2B + antenne ANN-MB-00)', category: 'Navigation',
+    desc: "Kit complet : carte réceptrice ZED-F9P + antenne GNSS double bande (ANN-MB-00, IP67, câble 5m) assortie par le fabricant — fini le casse-tête de compatibilité antenne/adaptateur. Connecteur SMA directement sur la carte (pas de U.FL, pas d'adaptateur nécessaire). Branchement confirmé sur photo constructeur : SDA→GPIO21, SCL→GPIO22, GND et 5V_IN (4,5-5,5V, sur le rail du convertisseur 12V→5V, pas celui de l'ESP32) — SDA/SCL déjà pull-up 3,3V en interne, niveau logique compatible ESP32 direct, voir arduino/aquabot_esp32/config.h.",
+    specs: [['Puce', 'u-blox ZED-F9P'], ['Antenne', 'ANN-MB-00 double bande (L1/L2/E5b), IP67, câble 5m, SMA — incluse'], ['Précision', '<1cm avec NTRIP (corrections Centipède)'], ['Interface', 'I2C (SDA/SCL, pull-up 3,3V intégré)'], ['Alimentation', '5V_IN, 4,5-5,5V'], ['Réf.', 'AS-STARTKIT-BASIC-L1L2-NH']],
+    priceLabel: '211 €', priceValue: 211, buyUrl: 'https://www.ardusimple.com/product/simplertk2b-basic-starter-kit-ip65/', buyLabel: 'simpleRTK2B Basic Starter Kit — ArduSimple',
   },
   controlbox: {
     name: 'Caisse électrique (batteries + électronique)', category: 'Électronique',
@@ -7860,7 +7860,7 @@ function robotZoomAt(px, py, factor) {
   v.zoom = newZoom;
 }
 
-const ROBOT_TOP_LEVEL_PARTS = ['hull', 'frame', 'mast', 'gps', 'gpsantenna', 'controlbox', 'batterycharger', 'thrusters', 'liftmotor', 'pump', 'pumppower', 'mixer', 'hose', 'bathyprobe'];
+const ROBOT_TOP_LEVEL_PARTS = ['hull', 'frame', 'mast', 'gps', 'gpsheaders', 'controlbox', 'batterycharger', 'thrusters', 'liftmotor', 'pump', 'pumppower', 'mixer', 'hose', 'bathyprobe'];
 
 // ============================================================
 // ROBOT PROCUREMENT — suivi d'achat des composants (onglet Robot)
