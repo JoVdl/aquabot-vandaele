@@ -8086,6 +8086,10 @@ function renderRobotEditControls(partId, part) {
 // Liste texte des composants (à côté du modèle 3D) — accès alternatif au clic sur le modèle,
 // utile en particulier sur petit écran où une pièce peut être minuscule à l'écran. Inclut les
 // pièces personnalisées ajoutées en mode édition, et le bouton d'ajout quand ce mode est actif.
+// Un composant composite (la caisse électrique) déroule ses sous-composants directement ici,
+// sous son propre bouton, tant que lui ou l'un de ses enfants est sélectionné — pour pouvoir
+// cliquer les sous-composants les uns après les autres depuis cette liste, sans repasser chaque
+// fois par la fiche de la caisse (voir son bouton "← Retour") entre deux sous-composants.
 function renderRobotPartList() {
   const list = document.getElementById('robotPartList');
   if (!list) return;
@@ -8095,10 +8099,22 @@ function renderRobotPartList() {
   list.innerHTML = ids.map(id => {
     const p = ROBOT_PARTS[id];
     if (!p) return '';
-    return `<button class="robot-part-list-item${id === selTop ? ' active' : ''}" onclick="selectRobotPart('${id}')">
-      <span class="robot-part-list-name">${robotStatusDot(id)}${p.name}</span>
+    const expanded = !!(p.composite && selTop === id);
+    let html = `<button class="robot-part-list-item${sel === id ? ' active' : ''}" onclick="selectRobotPart('${id}')">
+      <span class="robot-part-list-name">${robotStatusDot(id)}${p.name}${p.composite ? `<span class="robot-part-list-caret">${expanded ? '▾' : '▸'}</span>` : ''}</span>
       <span class="robot-part-list-price">${p.priceLabel || '—'}</span>
     </button>`;
+    if (expanded) {
+      html += `<div class="robot-part-sublist">` + p.subParts.map(subId => {
+        const sp = ROBOT_PARTS[subId];
+        if (!sp) return '';
+        return `<button class="robot-part-list-item robot-part-list-subitem${sel === subId ? ' active' : ''}" onclick="selectRobotPart('${subId}')">
+          <span class="robot-part-list-name">${robotStatusDot(subId)}${sp.name}</span>
+          <span class="robot-part-list-price">${sp.priceLabel || '—'}</span>
+        </button>`;
+      }).join('') + `</div>`;
+    }
+    return html;
   }).join('') + (state.robotView.editMode ? `<button class="robot-part-list-add" onclick="robotAddCustomPart()">+ Ajouter un composant</button>` : '');
 }
 
