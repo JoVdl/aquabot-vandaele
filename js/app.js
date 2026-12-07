@@ -204,6 +204,7 @@ function pondToFirestore(pond) {
     bbox:     pond.bbox,
     hoseAnchor: pond.hoseAnchor || null,
     depositZone: pond.depositZone || null,
+    assignedRobotId: pond.assignedRobotId || null,
     bathySurveys: (pond.bathySurveys || []).map(s => ({ ...s, readings: encodeBathyReadings(s.readings) })),
     lastUsed:   pond.lastUsed   || Date.now(),
     lastResetAt: pond.lastResetAt || 0,
@@ -638,7 +639,7 @@ function sendRobotCommand(cmd, extra) {
     doc.pumpFlow         = params.pumpFlow;
   }
   if (extra) Object.assign(doc, extra);
-  window.db.collection('aquabot_commands').doc(ROBOT_ID)
+  window.db.collection('aquabot_commands').doc(getActiveRobotId())
     .set(doc)
     .catch(e => reportFirestoreError(e, 'Robot command error'));
   // Les commandes "manual" sont réémises en continu (toutes les ~900ms) tant que le mode manuel
@@ -650,17 +651,152 @@ function sendRobotCommand(cmd, extra) {
   }
 }
 
-// Alloue le robot (unique pour l'instant, voir ROBOT_ID) à l'étang ouvert, sans démarrer de
-// chantier — pour pouvoir le positionner/tester manuellement avant de lancer un vrai curage.
-// Contrairement à "start", le firmware l'accepte à tout moment (voir cmd=="assign" dans
-// aquabot_esp32.ino), y compris en pleine manip sur un autre étang (proprement arrêté d'abord).
+// ── Liste des robots ─────────────────────────────────────────────────────────
+// Un seul robot existe pour l'instant, mais chaque étang peut se voir allouer un robot différent
+// (pond.assignedRobotId) — aucun changement firmware nécessaire pour en ajouter : chaque robot
+// physique a juste son propre ROBOT_ID dans son config.h (voir arduino/aquabot_esp32/config.h).
+function subscribeRobots() {
+  if (!USE_CLOUD) { seedDefaultRobotIfEmpty(); return; }
+  window.db.collection('aquabot_robots').onSnapshot(snap => {
+    state.robots = snap.docs.map(d => d.data()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    seedDefaultRobotIfEmpty();
+    renderRobotsList();
+    renderRobotPicker();
+    _resubscribeRobotPresence();
+  }, e => reportFirestoreError(e, 'Robots listener'));
+}
+
+// Garantit qu'il existe toujours au moins un robot — migration transparente pour les
+// installations déjà en service sous l'ancien identifiant fixe ROBOT_ID (le robot déjà utilisé
+// devient simplement "Robot 1" dans la liste, sans rien à reconfigurer côté firmware).
+function seedDefaultRobotIfEmpty() {
+  if (state.robots.length > 0) return;
+  const robot = { id: ROBOT_ID, name: 'Robot 1', createdAt: Date.now() };
+  state.robots = [robot];
+  if (USE_CLOUD) {
+    window.db.collection('aquabot_robots').doc(robot.id).set(robot)
+      .catch(e => reportFirestoreError(e, 'Robot seed error'));
+  }
+}
+
+function _nextRobotId() {
+  let max = 0;
+  for (const r of state.robots) {
+    const m = /^robot(\d+)$/.exec(r.id);
+    if (m) max = Math.max(max, parseInt(m[1], 10));
+  }
+  return `robot${max + 1}`;
+}
+
+function addRobot() {
+  const input = document.getElementById('newRobotNameInput');
+  const name = (input?.value || '').trim();
+  if (!name) { showToast('Donnez un nom au robot', 'error'); return; }
+  const id = _nextRobotId();
+  const robot = { id, name, createdAt: Date.now() };
+  state.robots.push(robot);
+  if (input) input.value = '';
+  renderRobotsList();
+  renderRobotPicker();
+  if (USE_CLOUD) {
+    window.db.collection('aquabot_robots').doc(id).set(robot)
+      .catch(e => reportFirestoreError(e, 'Robot add error'));
+  }
+  showToast(`Robot « ${name} » ajouté — identifiant « ${id} » à reporter dans son config.h (ROBOT_ID)`, 'success');
+}
+
+function renameRobot(id) {
+  const robot = state.robots.find(r => r.id === id);
+  if (!robot) return;
+  const name = prompt('Nouveau nom du robot', robot.name);
+  if (!name || !name.trim() || name.trim() === robot.name) return;
+  robot.name = name.trim();
+  renderRobotsList();
+  renderRobotPicker();
+  if (USE_CLOUD) {
+    window.db.collection('aquabot_robots').doc(id).set(robot)
+      .catch(e => reportFirestoreError(e, 'Robot rename error'));
+  }
+}
+
+function deleteRobot(id) {
+  if (state.robots.length <= 1) { showToast('Impossible de supprimer le dernier robot', 'error'); return; }
+  const robot = state.robots.find(r => r.id === id);
+  const assignedPonds = state.ponds.filter(p => p.assignedRobotId === id);
+  const warn = assignedPonds.length
+    ? ` Il est actuellement alloué à : ${assignedPonds.map(p => p.name).join(', ')}.`
+    : '';
+  if (!confirm(`Supprimer le robot « ${robot?.name || id} » ?${warn}`)) return;
+  state.robots = state.robots.filter(r => r.id !== id);
+  assignedPonds.forEach(p => { p.assignedRobotId = null; });
+  if (assignedPonds.length) savePonds();
+  renderRobotsList();
+  renderRobotPicker();
+  _resubscribeRobotPresence();
+  if (USE_CLOUD) {
+    window.db.collection('aquabot_robots').doc(id).delete()
+      .catch(e => reportFirestoreError(e, 'Robot delete error'));
+  }
+}
+
+function renderRobotsList() {
+  const list = document.getElementById('robotsListPanel');
+  if (!list) return;
+  list.innerHTML = state.robots.map(r => `
+    <div class="robots-list-item">
+      <div class="robots-list-info"><div class="robots-list-name">${r.name}</div><div class="robots-list-id">${r.id}</div></div>
+      <button class="btn btn-ghost btn-sm" onclick="renameRobot('${r.id}')" title="Renommer">✎</button>
+      <button class="btn btn-ghost btn-sm" onclick="deleteRobot('${r.id}')" title="Supprimer">🗑</button>
+    </div>
+  `).join('');
+}
+
+function toggleRobotsPanel(force) {
+  const panel = document.getElementById('robotsPanelOverlay');
+  if (!panel) return;
+  const open = force !== undefined ? force : panel.style.display === 'none';
+  if (open) renderRobotsList();
+  panel.style.display = open ? 'flex' : 'none';
+}
+
+// N'affiche le sélecteur que s'il y a un vrai choix à faire — avec un seul robot (cas actuel),
+// rien ne change visuellement par rapport à avant cette fonctionnalité.
+function renderRobotPicker() {
+  const sel = document.getElementById('selRobotPicker');
+  if (!sel) return;
+  if (state.robots.length <= 1) { sel.style.display = 'none'; return; }
+  sel.style.display = '';
+  const current = state.pond?.assignedRobotId || state.robots[0].id;
+  sel.innerHTML = state.robots.map(r => `<option value="${r.id}"${r.id === current ? ' selected' : ''}>${r.name}</option>`).join('');
+}
+
+// Robot actif pour l'étang actuellement ouvert — résolu dynamiquement (plutôt que figé sur
+// ROBOT_ID) pour permettre d'allouer des étangs différents à des robots différents. Replie sur
+// le 1er robot connu si l'étang n'a encore aucune allocation explicite (cas d'un seul robot, ou
+// étang jamais alloué) — c'est ce qui garde le comportement actuel identique tant qu'il n'y a
+// qu'un robot.
+function getActiveRobotId() {
+  return state.pond?.assignedRobotId || state.robots[0]?.id || ROBOT_ID;
+}
+
+// Alloue un robot à l'étang ouvert, sans démarrer de chantier — pour pouvoir le positionner/
+// tester manuellement avant de lancer un vrai curage. Contrairement à "start", le firmware
+// l'accepte à tout moment (voir cmd=="assign" dans aquabot_esp32.ino), y compris en pleine
+// manip sur un autre étang (proprement arrêté d'abord).
 function assignRobotToPond() {
   if (!state.pond) { showToast('Sélectionnez un étang d\'abord', 'error'); return; }
+  const sel = document.getElementById('selRobotPicker');
+  const robotId = (sel && sel.style.display !== 'none' && sel.value) || getActiveRobotId();
+  state.pond.assignedRobotId = robotId;
+  savePonds();
+  _resubscribeRobotPresence();
   sendRobotCommand('assign');
   // Mise à jour optimiste (même raison que pour "stop", voir stopSimulation) : ne pas attendre
   // le prochain aller-retour de télémétrie pour refléter la réaffectation.
   _robotPresenceData = { ..._robotPresenceData, pondId: state.pond.id, pondName: state.pond.name, robotState: 'stopped' };
   updateRobotPresenceUI();
+  const robotName = state.robots.find(r => r.id === robotId)?.name;
+  showToast(robotName ? `Robot « ${robotName} » alloué à « ${state.pond.name} »` : `Robot alloué à « ${state.pond.name} »`, 'success');
 }
 
 // ── Mode manuel ──────────────────────────────────────────────────────────────
@@ -768,21 +904,37 @@ const ROBOT_STATE_LABELS = {
 let _robotLastSeenAt   = null;
 let _robotPresenceData = null;
 let _robotWasFresh     = null; // null = pas encore su, pour ne pas alerter dès le premier chargement
+let _presenceUnsubscribe = null;
+let _presenceRobotId     = null; // robot actuellement suivi par le widget (voir _resubscribeRobotPresence)
 
 function subscribeRobotPresence() {
+  _resubscribeRobotPresence();
+  // Un onSnapshot ne se redéclenche pas tout seul si le robot arrête d'écrire — ce tick
+  // périodique est ce qui fait basculer l'indicateur sur « hors ligne » après coup, et qui
+  // détecte la transition pour l'alerte ci-dessous.
+  setInterval(updateRobotPresenceUI, 1000);
+}
+
+// Reconnecte le widget de présence au robot actif (voir getActiveRobotId) — appelé à l'ouverture
+// d'un étang et à chaque (ré)allocation de robot, puisque chaque étang peut désormais avoir son
+// propre robot assigné plutôt qu'un identifiant figé (ROBOT_ID) pour toute l'appli.
+function _resubscribeRobotPresence() {
+  const robotId = getActiveRobotId();
+  if (_presenceUnsubscribe && _presenceRobotId === robotId) { updateRobotPresenceUI(); return; }
+  if (_presenceUnsubscribe) { _presenceUnsubscribe(); _presenceUnsubscribe = null; }
+  _presenceRobotId    = robotId;
+  _robotLastSeenAt    = null;
+  _robotPresenceData  = null;
+  _robotWasFresh       = null;
   updateRobotPresenceUI();
   if (!USE_CLOUD) return;
-  window.db.collection('aquabot_telemetry').doc(ROBOT_ID).onSnapshot(doc => {
+  _presenceUnsubscribe = window.db.collection('aquabot_telemetry').doc(robotId).onSnapshot(doc => {
     if (doc.exists) {
       _robotLastSeenAt   = Date.now();
       _robotPresenceData = doc.data();
     }
     updateRobotPresenceUI();
   });
-  // Un onSnapshot ne se redéclenche pas tout seul si le robot arrête d'écrire — ce tick
-  // périodique est ce qui fait basculer l'indicateur sur « hors ligne » après coup, et qui
-  // détecte la transition pour l'alerte ci-dessous.
-  setInterval(updateRobotPresenceUI, 1000);
 }
 
 function updateRobotPresenceUI() {
@@ -886,7 +1038,7 @@ function robotPresenceDetailsHTML(t) {
 function subscribeRobotTelemetry(pondId) {
   if (_telemetryUnsubscribe) { _telemetryUnsubscribe(); _telemetryUnsubscribe = null; }
   if (!USE_CLOUD) return;
-  _telemetryUnsubscribe = window.db.collection('aquabot_telemetry').doc(ROBOT_ID)
+  _telemetryUnsubscribe = window.db.collection('aquabot_telemetry').doc(getActiveRobotId())
     .onSnapshot(doc => {
       if (!doc.exists) return;
       const t = doc.data();
@@ -1345,6 +1497,12 @@ function formatEnergyCost(wh, tariff) {
 const state = {
   activeTab:  'dashboard',
   robotMode:  'simulation',   // 'simulation' | 'real'
+  // Liste des robots physiques possédés (voir aquabot_robots) — un seul pour l'instant, mais
+  // l'architecture (ROBOT_ID dynamique par étang via getActiveRobotId()) supporte déjà d'en
+  // ajouter d'autres sans changement de firmware (chaque robot a juste son propre ROBOT_ID
+  // dans son config.h). Rempli par subscribeRobots(), jamais vide après le premier chargement
+  // (voir seedDefaultRobotIfEmpty).
+  robots: [],
   pond: null,
   ponds: [],
   cells: [],
@@ -2084,6 +2242,8 @@ function loadPond(pond) {
 
   subscribeSimState(pond.id);
   checkAndResumeSim(pond.id);
+  renderRobotPicker();
+  _resubscribeRobotPresence();
   if (state.robotMode === 'real') subscribeRobotTelemetry(pond.id);
   if (_satModeDash && _leafletMapDash) updateLeafletOverlayDash();
   resizeSectionCanvas();
@@ -9368,6 +9528,7 @@ function init() {
   syncParamsToDOM();
   subscribeParams();
   subscribeRobotProcurement();
+  subscribeRobots();
   subscribeRobotPresence();
 
   document.querySelectorAll('.nav-tab').forEach(btn => btn.addEventListener('click', () => setActiveTab(btn.dataset.tab)));

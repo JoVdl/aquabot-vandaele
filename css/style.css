@@ -1114,6 +1114,29 @@ svg { display: block; }
 .robot-subpart-item:hover { border-color: var(--accent); }
 .robot-subpart-item span:last-child { color: var(--text-3); }
 .robot-toggle-box-btn { width: 100%; margin-top: 10px; }
+
+/* ============================================================
+   LISTE DES ROBOTS
+   ============================================================ */
+.robot-picker-select {
+  width: 100%; margin-top: 6px; padding: 8px 10px; font-size: 11.5px;
+  background: var(--bg-card-2); color: var(--text-1); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); font-weight: 600;
+}
+.robots-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.robots-list-item {
+  display: flex; align-items: center; gap: 8px;
+  background: var(--bg-card-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+.robots-list-info { flex: 1; min-width: 0; }
+.robots-list-name { font-size: 13px; font-weight: 700; color: var(--text-1); }
+.robots-list-id { font-size: 10.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.robots-add-row { display: flex; gap: 8px; }
+.robots-add-row input {
+  flex: 1; min-width: 0; padding: 8px 10px; font-size: 12.5px;
+  background: var(--bg-card-2); color: var(--text-1); border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
 .robot-part-list { display: flex; flex-direction: column; gap: 5px; margin-top: 10px; }
 .robot-part-list-item {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
