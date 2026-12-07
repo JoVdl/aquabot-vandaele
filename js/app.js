@@ -865,6 +865,11 @@ function robotPresenceDetailsHTML(t) {
   if (t.gpsDetected !== undefined)  capteurs.push(t.gpsDetected  ? 'GPS ✓'      : 'GPS ✗ non détecté');
   if (t.compassReady !== undefined) capteurs.push(t.compassReady ? 'Boussole ✓' : 'Boussole ✗ non détectée');
   if (capteurs.length) lines.push(`🔧 ${capteurs.join(' · ')}`);
+  if (t.wifiSsid) {
+    lines.push(`📶 ${t.wifiSsid}`
+      + (t.wifiIp ? ` · IP ${t.wifiIp}` : '')
+      + (t.wifiRssi !== undefined ? ` · ${t.wifiRssi} dBm` : ''));
+  }
   return lines.map(l => `<div>${l}</div>`).join('');
 }
 

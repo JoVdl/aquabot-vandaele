@@ -945,6 +945,12 @@ void sendTelemetry() {
     "\"pondId\":"        + fsS(currentPondId) + ","
     "\"gpsDetected\":"   + fsB(gpsDetected)   + ","
     "\"compassReady\":"  + fsB(compassReady)  + ","
+    // Diagnostic de liaison réseau — pour voir depuis l'app à quel point d'accès le robot est
+    // réellement connecté (utile pour vérifier un routeur 4G fraîchement configuré sans avoir à
+    // rouvrir le moniteur série), voir robotPresenceDetailsHTML() dans js/app.js.
+    "\"wifiSsid\":"      + fsS(WiFi.SSID())              + ","
+    "\"wifiIp\":"        + fsS(WiFi.localIP().toString()) + ","
+    "\"wifiRssi\":"      + fsI(WiFi.RSSI())              + ","
     "\"timestamp\":"     + fsI((int)(millis() / 1000)) +
     "}}";
 
