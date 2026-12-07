@@ -7329,9 +7329,9 @@ const ROBOT_PARTS = {
   },
   gpsantenna: {
     name: 'Antenne GNSS + câble U.FL', category: 'Navigation',
-    desc: "Le module GPS-RTK2 (ZED-F9P) n'inclut pas d'antenne — il expose un connecteur U.FL, à relier à une antenne GNSS externe (magnétique, à poser en haut du mât GPS) via un câble SMA→U.FL. Sans elle, le récepteur ne capte rien.",
-    specs: [['Option économique', 'Antenne L1 simple bande (SMA) — suffisante avec les corrections RTK (Centipède)'], ['Option précision', 'Antenne L1/L2 double bande (SMA) — meilleure tenue du fix RTK, mais ≈ 7× le prix'], ['Adaptateur', 'Câble SMA → U.FL (150mm), nécessaire dans les deux cas']],
-    priceLabel: '≈ 18 € (antenne simple bande + adaptateur)', priceValue: 18, buyUrl: 'https://www.sparkfun.com/gps-gnss-magnetic-mount-antenna-3m-sma.html', buyLabel: 'Antenne GNSS SMA (simple bande) — SparkFun',
+    desc: "Le module GPS-RTK2 (ZED-F9P) n'inclut pas d'antenne — il expose un connecteur U.FL, à relier à une antenne GNSS externe (magnétique, à poser en haut du mât GPS) via un adaptateur U.FL→SMA. Sans elle, le récepteur ne capte rien.",
+    specs: [['Antenne', 'GPS/GNSS SMA magnétique, active, 28dB, câble 5m — réf. Gotronic 32456'], ['Adaptateur', 'U.FL → SMA femelle (150mm) — réf. Gotronic 32293, obligatoire (le module a un connecteur U.FL, pas SMA)']],
+    priceLabel: '≈ 24,70 € (antenne 19,90 € + adaptateur 4,80 €)', priceValue: 25, buyUrl: 'https://www.gotronic.fr/art-antenne-gps-sma-sma960-20941.htm', buyLabel: 'Antenne GPS SMA — Gotronic (+ adaptateur U.FL→SMA en specs)',
   },
   gps: {
     name: 'Récepteur GPS RTK (ZED-F9P)', category: 'Navigation',
@@ -7379,8 +7379,8 @@ const ROBOT_PARTS = {
   qwiiccables: {
     name: 'Câbles Qwiic/STEMMA QT (×2)', category: 'Électronique', parent: 'controlbox',
     desc: "Le GPS et la boussole utilisent tous les deux un connecteur Qwiic/STEMMA QT (4 broches à clipser, standard commun SparkFun/Adafruit) — mais ni l'ESP32 ni l'écran OLED n'en ont, donc il faut un premier câble « Qwiic vers fils volants » pour relier l'ESP32 (broches 21/22 = SDA/SCL + 3.3V/GND) au GPS, puis un câble Qwiic-Qwiic pour chaîner la boussole derrière le GPS (chaque module Qwiic a une entrée et une sortie, prévu pour ça). Composant jamais compté dans les versions précédentes de cette liste.",
-    specs: [['Câble 1 (ESP32→GPS)', 'Flexible Qwiic Cable - Female Jumper (4-pin) — ≈ 1,85 $'], ['Câble 2 (GPS→boussole)', 'Flexible Qwiic Cable - 50mm — ≈ 1,43 $']],
-    priceLabel: '≈ 3 $ pour les deux (+ port, hors UE)', priceValue: 3, buyUrl: 'https://www.sparkfun.com/flexible-qwiic-cable-female-jumper-4-pin.html', buyLabel: 'Câble 1 : Qwiic → fils volants — SparkFun (câble 2 en specs ci-dessus, même boutique)',
+    specs: [['Câble 1 (ESP32→GPS)', 'Qwiic/STEMMA QT → fils volants femelles (QW-4CF) — 2,10 € — réf. Gotronic 49154'], ['Câble 2 (GPS→boussole)', 'Qwiic/STEMMA QT → Qwiic/STEMMA QT, 50mm (QW-4MM50) — 1,55 € — réf. Gotronic 49155']],
+    priceLabel: '≈ 3,65 € pour les deux', priceValue: 4, buyUrl: 'https://www.gotronic.fr/art-cordon-qwiic-stemma-qt-qw-4cf-31377.htm', buyLabel: 'Câble 1 : Qwiic → fils volants — Gotronic (câble 2 en specs ci-dessus, même boutique)',
   },
   connectivity: {
     name: 'Routeur 4G (NTRIP + liaison app)', category: 'Électronique', parent: 'controlbox',
