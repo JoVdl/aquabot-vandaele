@@ -655,6 +655,13 @@ function sendRobotCommand(cmd, extra) {
 // Un seul robot existe pour l'instant, mais chaque étang peut se voir allouer un robot différent
 // (pond.assignedRobotId) — aucun changement firmware nécessaire pour en ajouter : chaque robot
 // physique a juste son propre ROBOT_ID dans son config.h (voir arduino/aquabot_esp32/config.h).
+// Repli local (comme aquabot_robotProcurement) : si la collection aquabot_robots n'est pas
+// accessible (ex. règles Firestore pas à jour), on ne doit pas perdre la liste à chaque
+// rechargement de page — elle est donc mise en cache ici en plus d'être synchronisée.
+function _persistRobotsCache() {
+  try { localStorage.setItem('aquabot_robots_cache', JSON.stringify(state.robots)); } catch {}
+}
+
 function subscribeRobots() {
   if (!USE_CLOUD) {
     seedDefaultRobotIfEmpty();
@@ -666,11 +673,24 @@ function subscribeRobots() {
     state.robots = snap.docs.map(d => d.data()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
     seedDefaultRobotIfEmpty();
     _migrateRobotProcurementIfNeeded();
+    _persistRobotsCache();
     renderRobotPicker();
     renderRobotsSwitchList();
     renderRobotProcurementRecap();
     _resubscribeRobotPresence();
-  }, e => reportFirestoreError(e, 'Robots listener'));
+  }, e => {
+    reportFirestoreError(e, 'Robots listener');
+    // Si la collection est inaccessible (ex. règles Firestore incomplètes), ce callback
+    // d'erreur ne sera appelé qu'une fois et state.robots resterait vide indéfiniment sans
+    // ce repli — comme si USE_CLOUD était faux, pour garder l'onglet Robot utilisable.
+    if (!state.robots.length) {
+      seedDefaultRobotIfEmpty();
+      _migrateRobotProcurementIfNeeded();
+      renderRobotPicker();
+      renderRobotsSwitchList();
+      renderRobotProcurementRecap();
+    }
+  });
 }
 
 // Garantit qu'il existe toujours au moins un robot — migration transparente pour les
@@ -680,6 +700,7 @@ function seedDefaultRobotIfEmpty() {
   if (state.robots.length > 0) return;
   const robot = { id: ROBOT_ID, name: 'Robot 1', createdAt: Date.now() };
   state.robots = [robot];
+  _persistRobotsCache();
   if (USE_CLOUD) {
     window.db.collection('aquabot_robots').doc(robot.id).set(robot)
       .catch(e => reportFirestoreError(e, 'Robot seed error'));
@@ -702,6 +723,7 @@ function addRobot() {
   const id = _nextRobotId();
   const robot = { id, name, createdAt: Date.now() };
   state.robots.push(robot);
+  _persistRobotsCache();
   if (input) input.value = '';
   renderRobotsSwitchList();
   renderRobotPicker();
@@ -718,6 +740,7 @@ function renameRobot(id) {
   const name = prompt('Nouveau nom du robot', robot.name);
   if (!name || !name.trim() || name.trim() === robot.name) return;
   robot.name = name.trim();
+  _persistRobotsCache();
   renderRobotsSwitchList();
   renderRobotPicker();
   if (state.robotView.selectedRobotId === id) _syncRobotTabRobotNameLabels();
@@ -736,6 +759,7 @@ function deleteRobot(id) {
     : '';
   if (!confirm(`Supprimer le robot « ${robot?.name || id} » ? Son suivi d'achat sera perdu.${warn}`)) return;
   state.robots = state.robots.filter(r => r.id !== id);
+  _persistRobotsCache();
   assignedPonds.forEach(p => { p.assignedRobotId = null; });
   if (assignedPonds.length) savePonds();
   delete robotProcurement[id];
@@ -8179,8 +8203,11 @@ let robotProcurement = {};
 function _migrateRobotProcurementIfNeeded() {
   const keys = Object.keys(robotProcurement);
   const looksFlat = keys.some(k => typeof robotProcurement[k] === 'string');
-  if (!looksFlat || !state.robots.length) return;
-  const targetId = state.robots[0].id;
+  if (!looksFlat) return;
+  // Même résolution de repli que _robotsTabRobotId() : ne pas attendre que state.robots soit
+  // chargé (la liste des robots peut mettre plus de temps à arriver, voire ne jamais arriver si
+  // sa collection Firestore est mal configurée — la migration ne doit pas en dépendre).
+  const targetId = state.robots[0]?.id || ROBOT_ID;
   const flat = {};
   for (const k of keys) { flat[k] = robotProcurement[k]; delete robotProcurement[k]; }
   robotProcurement[targetId] = flat;
@@ -9606,6 +9633,7 @@ function init() {
   loadPonds();
   try { const sp = localStorage.getItem('aquabot_params'); if (sp) Object.assign(params, JSON.parse(sp)); } catch {}
   try { const rp = localStorage.getItem('aquabot_robotProcurement'); if (rp) Object.assign(robotProcurement, JSON.parse(rp)); } catch {}
+  try { const rc = localStorage.getItem('aquabot_robots_cache'); if (rc) { const cached = JSON.parse(rc); if (Array.isArray(cached) && cached.length) state.robots = cached; } } catch {}
 
   syncParamsToDOM();
   subscribeParams();
