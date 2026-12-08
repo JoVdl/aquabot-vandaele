@@ -12,7 +12,7 @@
       document.documentElement.setAttribute('data-theme', theme);
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=151">
+  <link rel="stylesheet" href="css/style.css?v=152">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
   <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" crossorigin=""/>
 </head>
@@ -33,7 +33,7 @@
         <span class="logo-title">AquaBot <span class="logo-company">Vandaele</span></span>
         <!-- Numéro de version — à incrémenter de 1 à chaque push vers main (voir CLAUDE.md),
              pour que l'utilisateur voie en un coup d'œil si son appareil a la dernière version. -->
-        <span class="logo-version" id="appVersion">v151</span>
+        <span class="logo-version" id="appVersion">v152</span>
       </div>
     </div>
     <div class="header-status">
@@ -250,10 +250,6 @@
               <button class="btn btn-secondary btn-sm" id="btnAssignRobot" onclick="assignRobotToPond()"
                       style="width:100%;margin-top:6px" title="Alloue le robot à cet étang sans démarrer de chantier — pour le positionner/tester manuellement">
                 📍 Allouer le robot ici
-              </button>
-              <button class="btn btn-secondary btn-sm" id="btnManageRobots" onclick="toggleRobotsPanel(true)"
-                      style="width:100%;margin-top:6px" title="Ajouter, renommer ou retirer des robots">
-                🤖 Gérer les robots
               </button>
               <button class="btn btn-secondary btn-sm" id="btnManualMode" onclick="openManualMode()"
                       style="width:100%;margin-top:6px" title="Pilotage direct fonction par fonction (déplacement, pompe, malaxeur, vérins) — pour tester le robot sur le terrain">
@@ -901,6 +897,15 @@
          TAB: ROBOT (modèle 3D interactif des composants)
     ============================= -->
     <section class="tab-panel" id="panel-robot">
+      <div class="card robots-switch-card">
+        <div class="card-header"><span>🤖 Mes robots</span></div>
+        <p class="energy-disclaimer" style="padding-top:6px">Cliquez un robot pour voir son propre suivi d'achat ci-dessous (modèle 3D et catalogue de pièces communs à tous, pour l'instant identiques). « 🧭 » amène directement à sa position s'il est déployé sur un chantier.</p>
+        <div class="robots-list" id="robotsSwitchList"></div>
+        <div class="robots-add-row">
+          <input type="text" id="newRobotNameInput" placeholder="Nom du nouveau robot" onkeydown="if(event.key==='Enter') addRobot()">
+          <button class="btn btn-accent btn-sm" onclick="addRobot()">+ Ajouter un robot</button>
+        </div>
+      </div>
       <div class="energy-layout">
         <div class="energy-grid robot-grid">
 
@@ -920,7 +925,7 @@
 
           <div class="robot-side-col">
             <div class="card robot-recap-card">
-              <div class="card-header">Suivi du projet</div>
+              <div class="card-header">Suivi du projet <span id="robotRecapRobotName" class="robot-recap-robot-name"></span></div>
               <div class="robot-recap-stats">
                 <div class="robot-recap-stat"><span>Budget total</span><b id="robotRecapTotal">— €</b></div>
                 <div class="robot-recap-stat"><span>Déjà en stock</span><b id="robotRecapOwned">— €</b></div>
@@ -941,7 +946,7 @@
             </div>
 
             <div class="card">
-              <div class="card-header">Liste des composants</div>
+              <div class="card-header">Liste des composants <span id="robotPartListRobotName" class="robot-recap-robot-name"></span></div>
               <p class="energy-disclaimer" style="padding-top:6px">Cliquez un composant pour le sélectionner dans le modèle 3D ci-contre.</p>
               <div class="robot-part-list" id="robotPartList"></div>
             </div>
@@ -1087,25 +1092,6 @@
     </div>
   </div>
 
-  <!-- ── GESTION DES ROBOTS — un seul pour l'instant, mais la liste supporte déjà d'en ajouter ── -->
-  <div id="robotsPanelOverlay" class="modal-overlay" style="display:none" onclick="if(event.target===this) toggleRobotsPanel(false)">
-    <div class="modal-card">
-      <div class="modal-header">
-        <div>
-          <h3>🤖 Robots</h3>
-          <div class="modal-subtitle">Chaque robot a son propre identifiant (ROBOT_ID dans son config.h)</div>
-        </div>
-        <button class="modal-close" onclick="toggleRobotsPanel(false)" aria-label="Fermer">✕</button>
-      </div>
-      <div class="modal-body">
-        <div id="robotsListPanel" class="robots-list"></div>
-        <div class="robots-add-row">
-          <input type="text" id="newRobotNameInput" placeholder="Nom du nouveau robot" onkeydown="if(event.key==='Enter') addRobot()">
-          <button class="btn btn-accent btn-sm" onclick="addRobot()">+ Ajouter</button>
-        </div>
-      </div>
-    </div>
-  </div>
 
 </div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
@@ -1126,6 +1112,6 @@
     window.db = firebase.firestore();
   } catch(e) { console.warn("Firebase init failed:", e.message); }
 </script>
-<script src="js/app.js?v=151"></script>
+<script src="js/app.js?v=152"></script>
 </body>
 </html>

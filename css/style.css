@@ -1123,15 +1123,19 @@ svg { display: block; }
   background: var(--bg-card-2); color: var(--text-1); border: 1px solid var(--border);
   border-radius: var(--radius-sm); font-weight: 600;
 }
+.robots-switch-card { margin-bottom: 14px; }
 .robots-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
 .robots-list-item {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: 8px; cursor: pointer;
   background: var(--bg-card-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
   padding: 8px 10px;
 }
+.robots-list-item:hover { border-color: var(--text-3); }
+.robots-list-item.active { border-color: var(--accent); background: var(--accent-glow); }
 .robots-list-info { flex: 1; min-width: 0; }
 .robots-list-name { font-size: 13px; font-weight: 700; color: var(--text-1); }
 .robots-list-id { font-size: 10.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.robot-recap-robot-name { color: var(--accent); font-weight: 700; }
 .robots-add-row { display: flex; gap: 8px; }
 .robots-add-row input {
   flex: 1; min-width: 0; padding: 8px 10px; font-size: 12.5px;

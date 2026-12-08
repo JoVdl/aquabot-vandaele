@@ -656,12 +656,19 @@ function sendRobotCommand(cmd, extra) {
 // (pond.assignedRobotId) — aucun changement firmware nécessaire pour en ajouter : chaque robot
 // physique a juste son propre ROBOT_ID dans son config.h (voir arduino/aquabot_esp32/config.h).
 function subscribeRobots() {
-  if (!USE_CLOUD) { seedDefaultRobotIfEmpty(); return; }
+  if (!USE_CLOUD) {
+    seedDefaultRobotIfEmpty();
+    _migrateRobotProcurementIfNeeded();
+    renderRobotsSwitchList();
+    return;
+  }
   window.db.collection('aquabot_robots').onSnapshot(snap => {
     state.robots = snap.docs.map(d => d.data()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
     seedDefaultRobotIfEmpty();
-    renderRobotsList();
+    _migrateRobotProcurementIfNeeded();
     renderRobotPicker();
+    renderRobotsSwitchList();
+    renderRobotProcurementRecap();
     _resubscribeRobotPresence();
   }, e => reportFirestoreError(e, 'Robots listener'));
 }
@@ -696,7 +703,7 @@ function addRobot() {
   const robot = { id, name, createdAt: Date.now() };
   state.robots.push(robot);
   if (input) input.value = '';
-  renderRobotsList();
+  renderRobotsSwitchList();
   renderRobotPicker();
   if (USE_CLOUD) {
     window.db.collection('aquabot_robots').doc(id).set(robot)
@@ -711,8 +718,9 @@ function renameRobot(id) {
   const name = prompt('Nouveau nom du robot', robot.name);
   if (!name || !name.trim() || name.trim() === robot.name) return;
   robot.name = name.trim();
-  renderRobotsList();
+  renderRobotsSwitchList();
   renderRobotPicker();
+  if (state.robotView.selectedRobotId === id) _syncRobotTabRobotNameLabels();
   if (USE_CLOUD) {
     window.db.collection('aquabot_robots').doc(id).set(robot)
       .catch(e => reportFirestoreError(e, 'Robot rename error'));
@@ -726,37 +734,22 @@ function deleteRobot(id) {
   const warn = assignedPonds.length
     ? ` Il est actuellement alloué à : ${assignedPonds.map(p => p.name).join(', ')}.`
     : '';
-  if (!confirm(`Supprimer le robot « ${robot?.name || id} » ?${warn}`)) return;
+  if (!confirm(`Supprimer le robot « ${robot?.name || id} » ? Son suivi d'achat sera perdu.${warn}`)) return;
   state.robots = state.robots.filter(r => r.id !== id);
   assignedPonds.forEach(p => { p.assignedRobotId = null; });
   if (assignedPonds.length) savePonds();
-  renderRobotsList();
+  delete robotProcurement[id];
+  persistRobotProcurement();
+  if (state.robotView.selectedRobotId === id) state.robotView.selectedRobotId = null;
+  renderRobotsSwitchList();
   renderRobotPicker();
+  renderRobotProcurementRecap();
+  renderRobotPartList();
   _resubscribeRobotPresence();
   if (USE_CLOUD) {
     window.db.collection('aquabot_robots').doc(id).delete()
       .catch(e => reportFirestoreError(e, 'Robot delete error'));
   }
-}
-
-function renderRobotsList() {
-  const list = document.getElementById('robotsListPanel');
-  if (!list) return;
-  list.innerHTML = state.robots.map(r => `
-    <div class="robots-list-item">
-      <div class="robots-list-info"><div class="robots-list-name">${r.name}</div><div class="robots-list-id">${r.id}</div></div>
-      <button class="btn btn-ghost btn-sm" onclick="renameRobot('${r.id}')" title="Renommer">✎</button>
-      <button class="btn btn-ghost btn-sm" onclick="deleteRobot('${r.id}')" title="Supprimer">🗑</button>
-    </div>
-  `).join('');
-}
-
-function toggleRobotsPanel(force) {
-  const panel = document.getElementById('robotsPanelOverlay');
-  if (!panel) return;
-  const open = force !== undefined ? force : panel.style.display === 'none';
-  if (open) renderRobotsList();
-  panel.style.display = open ? 'flex' : 'none';
 }
 
 // N'affiche le sélecteur que s'il y a un vrai choix à faire — avec un seul robot (cas actuel),
@@ -777,6 +770,68 @@ function renderRobotPicker() {
 // qu'un robot.
 function getActiveRobotId() {
   return state.pond?.assignedRobotId || state.robots[0]?.id || ROBOT_ID;
+}
+
+// ── Onglet Robot : sélecteur multi-robots ────────────────────────────────────
+// Robot dont on affiche le modèle/suivi d'achat dans l'onglet Robot — concept séparé de
+// getActiveRobotId() ci-dessus (qui concerne l'étang ouvert) : on peut vouloir consulter la
+// liste de courses d'un robot qui n'est déployé sur aucun chantier.
+function _robotsTabRobotId() {
+  return state.robotView.selectedRobotId || state.robots[0]?.id || ROBOT_ID;
+}
+
+function _robotProcurementStatsFor(robotId) {
+  const bucket = robotProcurement[robotId] || {};
+  let ownedCount = 0;
+  for (const id of ROBOT_PROCUREMENT_IDS) if ((bucket[id] || 'todo') === 'owned') ownedCount++;
+  return { ownedCount, totalCount: ROBOT_PROCUREMENT_IDS.length };
+}
+
+function renderRobotsSwitchList() {
+  const list = document.getElementById('robotsSwitchList');
+  if (!list) return;
+  const selectedId = _robotsTabRobotId();
+  list.innerHTML = state.robots.map(r => {
+    const pond = state.ponds.find(p => p.assignedRobotId === r.id);
+    const stats = _robotProcurementStatsFor(r.id);
+    const locInfo = pond ? `📍 ${pond.name}` : 'non déployé';
+    return `
+    <div class="robots-list-item${r.id === selectedId ? ' active' : ''}" onclick="selectRobotsTabRobot('${r.id}')">
+      <div class="robots-list-info">
+        <div class="robots-list-name">${r.name}</div>
+        <div class="robots-list-id">${r.id} · ${stats.ownedCount}/${stats.totalCount} composants en stock · ${locInfo}</div>
+      </div>
+      <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation(); locateRobot('${r.id}')" ${pond ? '' : 'disabled'}
+        title="${pond ? 'Aller voir sa position sur la carte' : 'Pas déployé sur un chantier actuellement'}">🧭</button>
+      <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation(); renameRobot('${r.id}')" title="Renommer">✎</button>
+      <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation(); deleteRobot('${r.id}')" title="Supprimer">🗑</button>
+    </div>`;
+  }).join('');
+}
+
+function _syncRobotTabRobotNameLabels() {
+  const robot = state.robots.find(r => r.id === _robotsTabRobotId());
+  [document.getElementById('robotRecapRobotName'), document.getElementById('robotPartListRobotName')]
+    .forEach(el => { if (el) el.textContent = robot ? robot.name : ''; });
+}
+
+function selectRobotsTabRobot(id) {
+  if (!state.robots.find(r => r.id === id)) return;
+  state.robotView.selectedRobotId = id;
+  renderRobotsSwitchList();
+  renderRobotProcurementRecap();
+  renderRobotPartList();
+  _syncRobotTabRobotNameLabels();
+  if (state.robotView.selectedPart) renderRobotDetailPanel(state.robotView.selectedPart);
+}
+
+// Amène directement à l'étang où ce robot est actuellement déployé (s'il l'est) — clic sur un
+// robot de la liste dans l'onglet Robot.
+function locateRobot(id) {
+  const pond = state.ponds.find(p => p.assignedRobotId === id);
+  if (!pond) { showToast('Ce robot n\'est pas déployé sur un chantier actuellement', 'error'); return; }
+  loadPondById(pond.id);
+  showToast(`Localisation : « ${pond.name} »`, 'success');
 }
 
 // Alloue un robot à l'étang ouvert, sans démarrer de chantier — pour pouvoir le positionner/
@@ -1577,6 +1632,10 @@ const state = {
     rotation: 35, tilt: 24, zoom: 1, pan: { x: 0, y: 0 },
     selectedPart: null, boxOpen: false, editMode: false,
     _layout: null, _anim: null, _dragInit: false,
+    // Robot dont on regarde le suivi d'achat/BOM dans l'onglet Robot — indépendant du robot
+    // réellement alloué à l'étang ouvert (getActiveRobotId()) : on peut consulter la liste de
+    // courses d'un robot qu'on n'a pas encore déployé. null => premier robot de la liste.
+    selectedRobotId: null,
   },
   // Modifications du modèle 3D faites par l'utilisateur en mode édition (voir "ROBOT ÉDITION" plus
   // bas) : décalage/échelle appliqués aux pièces existantes + pièces personnalisées ajoutées.
@@ -8111,17 +8170,36 @@ const ROBOT_STATUS_META = {
   ordered: { label: 'Commandé',    dot: '#d97706' },
   owned:   { label: 'En stock',    dot: '#16a34a' },
 };
-let robotProcurement = {}; // { [partId]: 'todo' | 'ordered' | 'owned' } — absent = 'todo'
+// { [robotId]: { [partId]: 'todo' | 'ordered' | 'owned' } } — absent = 'todo'. Chaque robot a son
+// propre suivi d'achat (deux robots "identiques" peuvent en être à des stades différents). Avant
+// le multi-robot, c'était directement { [partId]: status } pour le seul robot existant — voir
+// _migrateRobotProcurementIfNeeded, qui imbrique une fois cet ancien format sous le 1er robot.
+let robotProcurement = {};
+
+function _migrateRobotProcurementIfNeeded() {
+  const keys = Object.keys(robotProcurement);
+  const looksFlat = keys.some(k => typeof robotProcurement[k] === 'string');
+  if (!looksFlat || !state.robots.length) return;
+  const targetId = state.robots[0].id;
+  const flat = {};
+  for (const k of keys) { flat[k] = robotProcurement[k]; delete robotProcurement[k]; }
+  robotProcurement[targetId] = flat;
+  persistRobotProcurement();
+}
 
 function robotProcurementStatus(partId) {
-  return robotProcurement[partId] || 'todo';
+  const bucket = robotProcurement[_robotsTabRobotId()];
+  return (bucket && bucket[partId]) || 'todo';
 }
 
 function setRobotPartStatus(partId, status) {
-  robotProcurement[partId] = status;
+  const robotId = _robotsTabRobotId();
+  if (!robotProcurement[robotId]) robotProcurement[robotId] = {};
+  robotProcurement[robotId][partId] = status;
   persistRobotProcurement();
   renderRobotPartList();
   renderRobotProcurementRecap();
+  renderRobotsSwitchList();
 }
 
 function persistRobotProcurement() {
@@ -8140,9 +8218,11 @@ function subscribeRobotProcurement() {
     const remote = doc.data();
     if (!remote) return;
     Object.assign(robotProcurement, remote);
+    _migrateRobotProcurementIfNeeded();
     localStorage.setItem('aquabot_robotProcurement', JSON.stringify(robotProcurement));
     renderRobotPartList();
     renderRobotProcurementRecap();
+    renderRobotsSwitchList();
   }, e => reportFirestoreError(e, 'subscribeRobotProcurement'));
 }
 
@@ -8536,6 +8616,8 @@ function initRobotSceneIfNeeded() {
     robotSyncCustomParts();
   }
   _initRobotPanZoomEvents();
+  renderRobotsSwitchList();
+  _syncRobotTabRobotNameLabels();
   renderRobotPartList();
   renderRobotProcurementRecap();
   requestAnimationFrame(() => renderRobotScene());
