@@ -7514,6 +7514,76 @@ function updatePondsList() {
   requestAnimationFrame(() => { state.ponds.forEach(drawPondThumb); });
 }
 
+// ============================================================
+// VUE D'ENSEMBLE DES CHANTIERS — carte dézoomée montrant tous les étangs géolocalisés à la
+// fois, colorés par statut, cliquables pour ouvrir le détail. Carte Leaflet indépendante de
+// _leafletMapDash (qui gère un seul étang ouvert, avec son polygone/sa grille de cases) — plus
+// simple et plus sûr que de réutiliser cette carte déjà complexe pour un usage très différent.
+// ============================================================
+const OVERVIEW_STATUS_COLORS = { new: '#94a3b8', progress: '#d97706', done: '#16a34a' };
+
+function _pondOverviewStatus(p) {
+  const total = p.cells?.length || 0;
+  const done = p.work?.completedCells?.length || 0;
+  return done === 0 ? 'new' : done >= total ? 'done' : 'progress';
+}
+
+let _overviewMap = null;
+let _overviewMarkersLayer = null;
+
+function toggleOverviewMap(force) {
+  const overlay = document.getElementById('overviewMapOverlay');
+  if (!overlay) return;
+  const open = force !== undefined ? force : overlay.style.display === 'none';
+  overlay.style.display = open ? 'flex' : 'none';
+  if (!open) return;
+  // La carte Leaflet ne peut pas calculer sa taille tant que son conteneur est display:none —
+  // on attend la frame suivante (overlay déjà visible) avant de l'initialiser/redimensionner.
+  requestAnimationFrame(() => {
+    _initOverviewMapIfNeeded();
+    _renderOverviewMapMarkers();
+    _overviewMap.invalidateSize();
+    _fitOverviewMapBounds();
+  });
+}
+
+function _initOverviewMapIfNeeded() {
+  if (_overviewMap) return;
+  _overviewMap = L.map('overviewMapContainer', { zoomControl: true });
+  const style = MAP_STYLES[_currentMapStyle];
+  L.tileLayer(style.url, { attribution: style.attribution, maxZoom: 19, maxNativeZoom: style.maxNativeZoom }).addTo(_overviewMap);
+  if (style.labels) {
+    L.tileLayer(style.labels, { attribution: '', maxZoom: 19, maxNativeZoom: style.maxNativeZoom, opacity: 0.65 }).addTo(_overviewMap);
+  }
+  _overviewMarkersLayer = L.layerGroup().addTo(_overviewMap);
+  _overviewMap.setView([46.6, 2.5], 5); // France entière par défaut, tant qu'on n'a pas d'étang géolocalisé
+}
+
+function _renderOverviewMapMarkers() {
+  if (!_overviewMarkersLayer) return;
+  _overviewMarkersLayer.clearLayers();
+  const geoPonds = state.ponds.filter(p => isValidOrigin(p.origin));
+  document.getElementById('overviewMapEmptyNote').style.display = geoPonds.length ? 'none' : 'block';
+  geoPonds.forEach(p => {
+    const total = p.cells?.length || 0;
+    const done = p.work?.completedCells?.length || 0;
+    const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+    const color = OVERVIEW_STATUS_COLORS[_pondOverviewStatus(p)];
+    const marker = L.circleMarker([p.origin.lat, p.origin.lng], {
+      radius: 10, color: '#0b1220', weight: 2, fillColor: color, fillOpacity: 0.9,
+    }).addTo(_overviewMarkersLayer);
+    marker.bindTooltip(`<b>${p.name}</b><br>${total ? pct + '% terminé' : 'Pas encore de cases définies'}`, { direction: 'top', offset: [0, -8] });
+    marker.on('click', () => { toggleOverviewMap(false); loadPondById(p.id); });
+  });
+}
+
+function _fitOverviewMapBounds() {
+  const geoPonds = state.ponds.filter(p => isValidOrigin(p.origin));
+  if (!geoPonds.length) { _overviewMap.setView([46.6, 2.5], 5); return; }
+  if (geoPonds.length === 1) { _overviewMap.setView([geoPonds[0].origin.lat, geoPonds[0].origin.lng], 14); return; }
+  _overviewMap.fitBounds(L.latLngBounds(geoPonds.map(p => [p.origin.lat, p.origin.lng])), { padding: [40, 40] });
+}
+
 function drawPondThumb(pond) {
   const canvas = document.getElementById(`thumb-${pond.id}`);
   if (!canvas || !pond.polygon) return;
