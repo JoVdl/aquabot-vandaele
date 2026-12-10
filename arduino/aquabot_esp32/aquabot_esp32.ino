@@ -4,7 +4,9 @@
  *
  * Matériel :
  *   - ESP32 (cerveau principal)
- *   - ZED-F9P GPS RTK (I2C) + antenne GNSS multi-bande
+ *   - ZED-F9P GPS RTK (I2C) + antenne GNSS multi-bande — sert aussi de repère d'altitude : le
+ *     robot flottant, l'altitude RTK donne le niveau d'eau, ce qui rend les profondeurs de la
+ *     pompe et de la sonde indépendantes des variations du niveau pendant les travaux
  *   - Magnétomètre I2C MMC5603 (boussole électronique, cap du robot)
  *   - 2× BTS7960 (drivers propulseurs, 2 vrais moteurs de bateau 12V, pilotage différentiel
  *     gauche/droite — v1 du robot, plus de montage en X à 4 propulseurs)
@@ -117,6 +119,8 @@ float bathyDepth        = 0;
 bool  bathyMudFound      = false;
 float bathyWaterDepth    = 0;   // relevé en cours — profondeur d'eau (jusqu'à l'interface vase)
 float bathyMudDepth      = 0;   // relevé en cours — épaisseur de vase (interface → fond dur)
+float bathyBottomAlt     = 0;   // relevé en cours — altitude du fond dur, si niveau d'eau connu
+bool  bathyHasAlt        = false;
 float p_bathyDescentSpeed = 0.05f;
 float p_bathyAscentSpeed  = 0.08f;
 
@@ -138,6 +142,26 @@ float  gpsHeading  = 0;    // degrés, cap GPS (course over ground)
 int    fixType     = 0;
 int    carrierType = 0;   // 0=no RTK, 1=float, 2=fixed
 bool   gpsValid    = false;
+float  gpsAltMSL   = 0;     // m — altitude de l'antenne (niveau moyen de la mer)
+float  gpsVAcc     = 99.0f; // m — précision verticale estimée par le récepteur
+
+// ── Niveau d'eau (voir updateWaterLevel) ──────────────────────────────
+float p_antennaHeight      = DEFAULT_ANTENNA_HEIGHT;
+float waterSurfaceAlt      = 0;   // m — altitude filtrée de la surface de l'eau
+bool  waterLevelEverValid  = false;
+unsigned long lastWaterLevelMs = 0;
+
+// ── Cibles de pompage par case (voir fetchCellTargets) ────────────────
+// Profondeurs sous la surface de l'eau AU NIVEAU DE RÉFÉRENCE cellTargetsWaterAltRef, calculées
+// par l'app à partir de la bathymétrie et du mode de curage (même logique que la simulation).
+std::vector<float>   cellFullDepth;     // fond de curage visé
+std::vector<float>   cellPartialDepth;  // remontée entre mini-cycles (dessus de la vase)
+std::vector<uint8_t> cellCorrectable;   // 1 = issue d'altitudes → corrigible du niveau d'eau
+float  cellTargetsWaterAltRef = 0;
+bool   cellTargetsHaveRef     = false;
+String pendingTargetsJob      = "";
+int    targetsFetchAttempts   = 0;
+#define TARGETS_FETCH_MAX_ATTEMPTS 5
 
 // ── Position de secours par géolocalisation WiFi (voir wifiGeolocate()) ─
 double fallbackLat = 0, fallbackLng = 0;
@@ -463,13 +487,39 @@ void readGPS() {
   gpsAccuracy = gps.getPositionAccuracy() / 1000.0f; // mm → m
   gpsSpeed    = gps.getGroundSpeed() / 1000.0f;      // mm/s → m/s
   gpsHeading  = gps.getHeading() * 1e-5f;             // 1e-5° → °
+  gpsAltMSL   = gps.getAltitudeMSL() / 1000.0f;       // mm → m
+  gpsVAcc     = gps.getVerticalAccEst() / 1000.0f;    // mm → m
 
   // Position valide si fix 3D ET origine chargée
   gpsValid = (fixType >= 3) && originLoaded;
   if (gpsValid) {
     currentPos = gpsToLocal(gpsLat, gpsLng);
   }
+  updateWaterLevel();
 }
+
+// Niveau de la surface de l'eau = altitude de l'antenne − hauteur de l'antenne au-dessus de l'eau.
+// Seulement en RTK fixé : en RTK flottant ou en GPS simple, l'erreur verticale (décimètres à
+// mètres) dépasserait les variations de niveau qu'on cherche à suivre. Filtre passe-bas pour
+// lisser vagues et roulis, le vrai niveau ne variant que lentement (pompage, pluie).
+void updateWaterLevel() {
+  if (carrierType != 2 || gpsVAcc > WATER_LEVEL_MAX_VACC) return;
+  float sample = gpsAltMSL - p_antennaHeight;
+  unsigned long now = millis();
+  if (!waterLevelFresh()) {
+    waterSurfaceAlt = sample;
+  } else {
+    float dt = (now - lastWaterLevelMs) / 1000.0f;
+    waterSurfaceAlt += (dt / (WATER_LEVEL_FILTER_TAU_S + dt)) * (sample - waterSurfaceAlt);
+  }
+  lastWaterLevelMs    = now;
+  waterLevelEverValid = true;
+}
+
+bool waterLevelAgeBelow(unsigned long maxAgeMs) {
+  return waterLevelEverValid && (millis() - lastWaterLevelMs) <= maxAgeMs;
+}
+bool waterLevelFresh() { return waterLevelAgeBelow(WATER_LEVEL_STALE_MS); }
 
 // ─────────────────────────────────────────────────────────────────────
 // GÉOLOCALISATION WIFI DE SECOURS (Mozilla Location Service) — uniquement tant que le GPS
@@ -648,6 +698,16 @@ String fsI(int v)          { return "{\"integerValue\":" + String(v) + "}"; }
 String fsS(const String& s){ return "{\"stringValue\":\"" + s + "\"}"; }
 String fsB(bool b)         { return String("{\"booleanValue\":") + (b?"true":"false") + "}"; }
 
+// Champ numérique Firestore reçu : le SDK JS de l'app envoie les nombres ronds (ex. 45, 2) en
+// integerValue — une CHAÎNE, voir timestamp dans pollCommands() — et les autres en doubleValue.
+// Lire seulement doubleValue faisait retomber silencieusement sur la valeur par défaut dès qu'un
+// réglage était un nombre rond (ex. durée de pompage réglée à 45 s → 30 s utilisés).
+float fsNum(JsonVariant f, float def) {
+  if (!f["doubleValue"].isNull())  return f["doubleValue"].as<float>();
+  if (!f["integerValue"].isNull()) return atof(f["integerValue"].as<const char*>());
+  return def;
+}
+
 // Remet le robot à zéro (job de curage ET relevé bathymétrique) sans rien désactiver d'autre —
 // utilisé par "stop" et par "assign" (changement d'étang alloué), voir plus bas.
 void resetRobotJob() {
@@ -662,6 +722,96 @@ void resetRobotJob() {
   bathyCurrentIdx = 0;
   bathyDepth      = 0;
   bathyMudFound   = false;
+  pendingTargetsJob = "";
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// CIBLES DE POMPAGE PAR CASE
+// ─────────────────────────────────────────────────────────────────────
+// Document aquabot_commands/<ROBOT_ID>_targets, écrit par l'app en même temps (écriture
+// atomique) que la commande "start" qui le référence par son identifiant de chantier (job).
+// Format de cellTargets, une entrée par case du tracé, dans le même ordre : "pleine,partielle"
+// en centimètres sous la surface au niveau de référence waterAltRef ; préfixe "d" = profondeurs
+// sans altitude connue (pas de relevé géoréférencé), donc non corrigibles du niveau d'eau.
+void fetchCellTargets() {
+  targetsFetchAttempts++;
+  String raw = firestoreGet("aquabot_commands", String(ROBOT_ID) + "_targets");
+  DynamicJsonDocument doc(32768);
+  bool ok = !raw.isEmpty() && deserializeJson(doc, raw) == DeserializationError::Ok;
+  JsonObject f = doc["fields"];
+  String job = ok ? (f["job"]["stringValue"] | "") : "";
+
+  if (!ok || job != pendingTargetsJob) {
+    Serial.println("[CIBLES] Non disponibles (essai " + String(targetsFetchAttempts) + "/" + String(TARGETS_FETCH_MAX_ATTEMPTS) + ")");
+    if (targetsFetchAttempts >= TARGETS_FETCH_MAX_ATTEMPTS) {
+      pendingTargetsJob = "";
+      Serial.println("[CIBLES] Abandon — profondeur uniforme des paramètres utilisée");
+    }
+    return;
+  }
+
+  cellFullDepth.clear(); cellPartialDepth.clear(); cellCorrectable.clear();
+  String s = f["cellTargets"]["stringValue"] | "";
+  int pos = 0;
+  while (pos < (int)s.length()) {
+    int sep = s.indexOf(';', pos);
+    String tok = (sep == -1) ? s.substring(pos) : s.substring(pos, sep);
+    bool correctable = !tok.startsWith("d");
+    if (!correctable) tok = tok.substring(1);
+    int comma = tok.indexOf(',');
+    if (comma > 0) {
+      cellFullDepth.push_back(tok.substring(0, comma).toFloat() / 100.0f);
+      cellPartialDepth.push_back(tok.substring(comma + 1).toFloat() / 100.0f);
+      cellCorrectable.push_back(correctable ? 1 : 0);
+    }
+    if (sep == -1) break;
+    pos = sep + 1;
+  }
+  cellTargetsHaveRef     = f["hasWaterAltRef"]["booleanValue"] | false;
+  cellTargetsWaterAltRef = fsNum(f["waterAltRef"], 0);
+  pendingTargetsJob      = "";
+
+  if (cellFullDepth.size() != plannedPath.size()) {
+    Serial.println("[CIBLES] Nombre de cases incohérent (" + String(cellFullDepth.size()) + " vs " + String(plannedPath.size()) + ") — ignorées");
+    cellFullDepth.clear(); cellPartialDepth.clear(); cellCorrectable.clear();
+    return;
+  }
+  Serial.println("[CIBLES] " + String(cellFullDepth.size()) + " cases"
+                 + (cellTargetsHaveRef ? ", niveau d'eau de référence " + String(cellTargetsWaterAltRef, 3) + "m" : ", sans référence d'altitude"));
+}
+
+const char* targetsSourceStr() {
+  if (pendingTargetsJob.length()) return "loading";
+  if (!cellFullDepth.empty())     return "bathy";
+  return "uniform";
+}
+
+// De combien le niveau d'eau a varié depuis le niveau de référence des cibles (positif = l'eau
+// est montée, la vase est donc plus profonde sous la surface). 0 si la case n'est pas issue d'un
+// relevé géoréférencé, si aucun niveau récent n'est connu, ou si l'écart est aberrant (mauvais
+// fix, hauteur d'antenne mal réglée...) — on retombe alors sur les profondeurs du relevé.
+// Contrairement au géoréférencement d'un relevé (strict, WATER_LEVEL_STALE_MS), la pompe garde le
+// dernier niveau connu pendant une coupure du fix RTK : le niveau réel ne varie que lentement.
+float currentDepthShift() {
+  if (!cellTargetsHaveRef || !waterLevelAgeBelow(WATER_LEVEL_HOLD_MS)) return 0;
+  if (currentCellIdx >= (int)cellCorrectable.size() || !cellCorrectable[currentCellIdx]) return 0;
+  float shift = waterSurfaceAlt - cellTargetsWaterAltRef;
+  return (fabsf(shift) > WATER_LEVEL_MAX_SHIFT) ? 0 : shift;
+}
+
+// Profondeurs de travail de la case courante, sous la surface ACTUELLE : cibles par case de
+// l'app corrigées du niveau d'eau, sinon profondeur uniforme des paramètres (ancien comportement).
+void currentCellDepths(float &fullDepth, float &partialDepth) {
+  if (currentCellIdx < (int)cellFullDepth.size()) {
+    float shift  = currentDepthShift();
+    fullDepth    = cellFullDepth[currentCellIdx]    + shift;
+    partialDepth = cellPartialDepth[currentCellIdx] + shift;
+  } else {
+    fullDepth    = p_waterDepth + p_mudDepth;
+    partialDepth = p_waterDepth;
+  }
+  fullDepth    = constrain(fullDepth, 0.05f, PUMP_MAX_DEPTH);
+  partialDepth = constrain(partialDepth, 0.0f, fullDepth);
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -714,6 +864,8 @@ void pollCommands() {
   if (pondIdField.length()) currentPondId = pondIdField;
   String pondNameField = fields["pondName"]["stringValue"] | "";
   if (pondNameField.length()) currentPondName = pondNameField;
+  // Hauteur de l'antenne GPS au-dessus de l'eau (réglage de l'app), jointe à chaque commande.
+  p_antennaHeight = fsNum(fields["antennaHeight"], p_antennaHeight);
   oledUpdate();  // réaction immédiate sur l'écran dès qu'une action de l'app arrive
 
   // ── START ─────────────────────────────────────────────────────────
@@ -748,13 +900,21 @@ void pollCommands() {
     }
 
     // Paramètres
-    p_pumpTime         = fields["pumpTime"]["doubleValue"]         | 30.0f;
-    p_waterDepth       = fields["waterDepth"]["doubleValue"]       | 2.0f;
-    p_mudDepth         = fields["mudDepth"]["doubleValue"]         | 0.3f;
-    p_pumpDescentSpeed = fields["pumpDescentSpeed"]["doubleValue"] | 0.05f;
-    p_pumpAscentSpeed  = fields["pumpAscentSpeed"]["doubleValue"]  | 0.08f;
-    p_miniCycles       = atoi(fields["miniCycles"]["integerValue"] | "3");
-    p_pumpFlow         = fields["pumpFlow"]["doubleValue"]         | 500.0f;
+    p_pumpTime         = fsNum(fields["pumpTime"],         30.0f);
+    p_waterDepth       = fsNum(fields["waterDepth"],       2.0f);
+    p_mudDepth         = fsNum(fields["mudDepth"],         0.3f);
+    p_pumpDescentSpeed = fsNum(fields["pumpDescentSpeed"], 0.05f);
+    p_pumpAscentSpeed  = fsNum(fields["pumpAscentSpeed"],  0.08f);
+    p_miniCycles       = (int)fsNum(fields["miniCycles"],  3);
+    p_pumpFlow         = fsNum(fields["pumpFlow"],         500.0f);
+
+    // Cibles de pompage par case : document séparé (trop volumineux pour tenir dans celui-ci
+    // avec le tracé), récupéré juste après dans loop() une fois ce document-ci libéré de la
+    // mémoire — voir fetchCellTargets(). En attendant, le robot part déjà vers la 1re case.
+    cellFullDepth.clear(); cellPartialDepth.clear(); cellCorrectable.clear();
+    cellTargetsHaveRef   = false;
+    pendingTargetsJob    = fields["targetsJob"]["stringValue"] | "";
+    targetsFetchAttempts = 0;
 
     if (!plannedPath.empty()) {
       currentCellIdx = 0;
@@ -844,8 +1004,8 @@ void pollCommands() {
       if (sep == -1) break;
       bpos = sep + 1;
     }
-    p_bathyDescentSpeed = fields["bathyDescentSpeed"]["doubleValue"] | 0.05f;
-    p_bathyAscentSpeed  = fields["bathyAscentSpeed"]["doubleValue"]  | 0.08f;
+    p_bathyDescentSpeed = fsNum(fields["bathyDescentSpeed"], 0.05f);
+    p_bathyAscentSpeed  = fsNum(fields["bathyAscentSpeed"],  0.08f);
 
     if (!bathyPath.empty()) {
       bathyCurrentIdx = 0;
@@ -945,6 +1105,16 @@ void sendTelemetry() {
     "\"bathyCellIdx\":"     + fsI(bathyCurrentIdx)       + ","
     "\"bathyWaterDepth\":"  + fsD(bathyWaterDepth)       + ","
     "\"bathyMudDepth\":"    + fsD(bathyMudDepth)         + ","
+    "\"bathyHasAlt\":"      + fsB(bathyHasAlt)           + ","
+    "\"bathyBottomAlt\":"   + fsD(bathyBottomAlt)        + ","
+    // Niveau d'eau par altitude RTK (voir updateWaterLevel) et correction appliquée à la pompe
+    "\"gpsAlt\":"           + fsD(gpsAltMSL)             + ","
+    "\"gpsVAcc\":"          + fsD(gpsVAcc)               + ","
+    "\"waterLevelOk\":"     + fsB(waterLevelFresh())     + ","
+    "\"waterSurfaceAlt\":"  + fsD(waterSurfaceAlt)       + ","
+    "\"waterAltRef\":"      + fsD(cellTargetsHaveRef ? cellTargetsWaterAltRef : 0) + ","
+    "\"pumpDepthShift\":"   + fsD(currentDepthShift())   + ","
+    "\"targetsSource\":"    + fsS(targetsSourceStr())    + ","
     "\"pondId\":"        + fsS(currentPondId) + ","
     "\"gpsDetected\":"   + fsB(gpsDetected)   + ","
     "\"compassReady\":"  + fsB(compassReady)  + ","
@@ -984,8 +1154,8 @@ float computeInstantPowerW() {
 // BOUCLE ROBOT (machine à états)
 // ─────────────────────────────────────────────────────────────────────
 void robotTick(float dt) {
-  const float fullDepth    = p_waterDepth + p_mudDepth;
-  const float partialDepth = p_waterDepth;
+  float fullDepth, partialDepth;
+  currentCellDepths(fullDepth, partialDepth);
 
   energyWh += computeInstantPowerW() * dt / 3600.0f;
   if (robotState == STATE_PUMPING) volumePumped += (p_pumpFlow / 60.0f) * dt;
@@ -1026,8 +1196,12 @@ void robotTick(float dt) {
 
     // ── Déplacement vers la case cible ────────────────────────────
     case STATE_MOVING: {
+      bool arrived = gpsValid && dist2D(currentPos, targetPos) < ARRIVAL_THRESHOLD;
+      // Arrivé avant d'avoir reçu les cibles par case (début de chantier) : on attend sur place
+      // plutôt que de commencer à pomper avec la profondeur uniforme de repli.
+      if (arrived && pendingTargetsJob.length()) { stopAllMotors(); break; }
       controlThrusters();
-      if (gpsValid && dist2D(currentPos, targetPos) < ARRIVAL_THRESHOLD) {
+      if (arrived) {
         stopAllMotors();
         pumpDepth      = 0;
         miniCyclesDone = 0;
@@ -1051,7 +1225,9 @@ void robotTick(float dt) {
       // Fond atteint : par courant OU par profondeur max
       if (bottomDetected || pumpDepth >= fullDepth - 0.005f) {
         pumpMotorStop();
-        pumpDepth  = fullDepth;
+        // Butée détectée au courant AVANT la profondeur visée : on garde la profondeur
+        // réellement atteinte, sinon la remontée partielle serait calculée trop longue.
+        if (!bottomDetected) pumpDepth = fullDepth;
         pumpTimer  = 0;
         pumpFullAscent = false;
         pumpOn();
@@ -1148,6 +1324,8 @@ void bathyTick(float dt) {
         bathyMudFound   = false;
         bathyWaterDepth = 0;
         bathyMudDepth   = 0;
+        bathyHasAlt     = false;
+        bathyBottomAlt  = 0;
         bathyState      = BATHY_DESCENDING;
         Serial.println("[BATHY] Arrivé case " + String(bathyCurrentIdx));
       }
@@ -1170,7 +1348,12 @@ void bathyTick(float dt) {
         bathyMotorStop();
         if (!bathyMudFound) bathyWaterDepth = bathyDepth; // pas de vase détectée — fond dur direct
         bathyMudDepth = max(0.0f, bathyDepth - bathyWaterDepth);
-        Serial.println("[BATHY] Fond dur — eau=" + String(bathyWaterDepth, 2) + "m vase=" + String(bathyMudDepth, 2) + "m");
+        // Altitude du fond dur : repère fixe (on retire la vase, jamais le fond dur), qui permet
+        // ensuite de recalculer les profondeurs quel que soit le niveau d'eau du jour.
+        bathyHasAlt    = waterLevelFresh();
+        bathyBottomAlt = bathyHasAlt ? waterSurfaceAlt - bathyDepth : 0;
+        Serial.println("[BATHY] Fond dur — eau=" + String(bathyWaterDepth, 2) + "m vase=" + String(bathyMudDepth, 2) + "m"
+                       + (bathyHasAlt ? " alt. fond=" + String(bathyBottomAlt, 3) + "m" : " (sans altitude)"));
         bathyState = BATHY_ASCENDING;
       }
       break;
@@ -1292,7 +1475,10 @@ void loop() {
   // Polling commandes Firebase
   if (now - lastCommandPoll >= COMMAND_POLL_MS) {
     lastCommandPoll = now;
-    if (WiFi.status() == WL_CONNECTED) pollCommands();
+    if (WiFi.status() == WL_CONNECTED) {
+      pollCommands();
+      if (pendingTargetsJob.length()) fetchCellTargets();
+    }
     else { Serial.println("[CMD DEBUG] WiFi non connecté, poll commandes sauté"); WiFi.reconnect(); }
   }
 

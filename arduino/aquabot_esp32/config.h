@@ -106,6 +106,20 @@ const uint8_t MOTOR_EN[4]   = { 27, 15,  5, 23 };
 #define GPS_SCL  22
 #define GPS_FREQ  5        // Hz — fréquence de mise à jour position
 
+// ── Niveau d'eau par altitude GPS RTK ─────────────────────────────────
+// Le robot flotte : l'altitude de son antenne suit la surface de l'eau. En RTK fixé, elle est
+// précise à 2-3 cm et sert de repère fixe pour que les profondeurs (pompe, sonde) ne dépendent
+// plus du niveau d'eau, qui baisse/remonte pendant les travaux (voir updateWaterLevel()).
+#define WATER_LEVEL_MAX_VACC      0.05f    // m — précision verticale minimale exigée
+#define WATER_LEVEL_FILTER_TAU_S  20.0f    // s — lissage des vagues et du roulis
+#define WATER_LEVEL_STALE_MS      15000UL  // ms — au-delà, niveau trop ancien pour géoréférencer un relevé
+#define WATER_LEVEL_HOLD_MS       1800000UL // ms — durée pendant laquelle la pompe garde le dernier niveau connu (perte du fix RTK)
+#define WATER_LEVEL_MAX_SHIFT     1.5f     // m — variation au-delà de laquelle la correction est jugée aberrante et ignorée
+#define DEFAULT_ANTENNA_HEIGHT    0.9f     // m — antenne au-dessus de l'eau (mât ≈0,7 m + pont), réglable dans l'app
+
+// Profondeur maximale de sécurité de la pompe (m sous la surface) — à ajuster à la course réelle
+#define PUMP_MAX_DEPTH  6.0f
+
 // ── Boussole électronique (magnétomètre I2C MMC5603) ──────────────────
 // Partage le même bus I2C que le GPS. Donne le cap du robot à l'arrêt ou à
 // faible vitesse, quand le cap GPS (course over ground) n'est pas fiable.

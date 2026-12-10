@@ -12,7 +12,7 @@
       document.documentElement.setAttribute('data-theme', theme);
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=154">
+  <link rel="stylesheet" href="css/style.css?v=155">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
   <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" crossorigin=""/>
 </head>
@@ -33,7 +33,7 @@
         <span class="logo-title">AquaBot <span class="logo-company">Vandaele</span></span>
         <!-- Numéro de version — à incrémenter de 1 à chaque push vers main (voir CLAUDE.md),
              pour que l'utilisateur voie en un coup d'œil si son appareil a la dernière version. -->
-        <span class="logo-version" id="appVersion">v154</span>
+        <span class="logo-version" id="appVersion">v155</span>
       </div>
     </div>
     <div class="header-status">
@@ -559,6 +559,7 @@
               <div class="param-row"><span class="param-lbl">Vitesse remontée pompe (m/s)</span><input type="number" step="0.01" min="0.01" class="param-input" id="pPumpAscentSpeed" value="0.08"></div>
               <div class="param-row"><span class="param-lbl">Débit pompe (L/min)</span><input type="number" min="1" class="param-input" id="pPumpFlow" value="500"></div>
               <div class="param-row"><span class="param-lbl">Vitesse déplacement robot (m/s)</span><input type="number" step="0.01" min="0.01" class="param-input" id="pRobotSpeed" value="0.20"></div>
+              <div class="param-row"><span class="param-lbl" title="Mesurée une fois, robot à l'eau : de la surface de l'eau au centre de l'antenne. Sert à afficher le niveau d'eau en altitude ; la correction de profondeur de la pompe n'en dépend pas.">Hauteur antenne GPS au-dessus de l'eau (m)</span><input type="number" step="0.01" min="0" class="param-input" id="pAntennaHeight" value="0.90"></div>
               <div class="param-row"><span class="param-lbl">Taille de case (m) — fixe</span><input type="number" step="0.1" class="param-input param-input-readonly" id="pCellSize" value="0.40" readonly></div>
             </div>
           </div>
@@ -1137,6 +1138,6 @@
     window.db = firebase.firestore();
   } catch(e) { console.warn("Firebase init failed:", e.message); }
 </script>
-<script src="js/app.js?v=154"></script>
+<script src="js/app.js?v=155"></script>
 </body>
 </html>

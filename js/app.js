@@ -155,6 +155,22 @@ function decodeSelection(encoded, total) {
 // rencontrée pour la sélection de cases, voir encodeSelection ci-dessus). Le centimètre est une
 // précision largement suffisante pour une sonde de profondeur simulée.
 const BATHY_NULL_CM = 0xFFFF;
+// Altitude du fond dur (bottomAlt) : seulement pour les relevés réels géoréférencés par le GPS RTK
+// (voir updateWaterLevel() dans le firmware). Stockée à part, en centimètres relatifs à une
+// référence entière (Int16 : ±327 m autour, largement assez pour un étang) — absente pour les
+// relevés sans altitude, dont le format stocké reste ainsi strictement identique.
+const BATHY_NULL_ALT = -32768;
+function _bytesToB64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+function _b64ToBytes(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
 function encodeBathyReadings(readings) {
   const list = readings || [];
   const n = list.length;
@@ -164,10 +180,21 @@ function encodeBathyReadings(readings) {
     if (r) { buf[i * 2] = Math.round(r.water * 100); buf[i * 2 + 1] = Math.round(r.mud * 100); }
     else   { buf[i * 2] = BATHY_NULL_CM; buf[i * 2 + 1] = BATHY_NULL_CM; }
   }
-  const bytes = new Uint8Array(buf.buffer);
-  let bin = '';
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return { n, b64: btoa(bin) };
+  const out = { n, b64: _bytesToB64(new Uint8Array(buf.buffer)) };
+  const firstAlt = list.find(r => r && Number.isFinite(r.bottomAlt));
+  if (firstAlt) {
+    const refCm = Math.round(firstAlt.bottomAlt * 100);
+    const abuf = new Int16Array(n);
+    for (let i = 0; i < n; i++) {
+      const r = list[i];
+      abuf[i] = (r && Number.isFinite(r.bottomAlt))
+        ? Math.max(-32767, Math.min(32767, Math.round(r.bottomAlt * 100) - refCm))
+        : BATHY_NULL_ALT;
+    }
+    out.altRefCm = refCm;
+    out.altB64 = _bytesToB64(new Uint8Array(abuf.buffer));
+  }
+  return out;
 }
 // Accepte aussi les anciens formats (tableau brut {water,mud}|null pré-compaction, ou paire de
 // tableaux JSON {w,m} de la compaction précédente) pour ne pas casser les relevés déjà enregistrés.
@@ -175,14 +202,17 @@ function decodeBathyReadings(encoded) {
   if (Array.isArray(encoded)) return encoded;
   if (!encoded) return [];
   if (encoded.b64) {
-    const bin = atob(encoded.b64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const buf = new Uint16Array(bytes.buffer);
+    const buf = new Uint16Array(_b64ToBytes(encoded.b64).buffer);
     const out = new Array(encoded.n);
     for (let i = 0; i < encoded.n; i++) {
       const wCm = buf[i * 2], mCm = buf[i * 2 + 1];
       out[i] = wCm === BATHY_NULL_CM ? null : { water: round3(wCm / 100), mud: round3(mCm / 100) };
+    }
+    if (encoded.altB64) {
+      const abuf = new Int16Array(_b64ToBytes(encoded.altB64).buffer);
+      for (let i = 0; i < encoded.n; i++) {
+        if (out[i] && abuf[i] !== BATHY_NULL_ALT) out[i].bottomAlt = round3((encoded.altRefCm + abuf[i]) / 100);
+      }
     }
     return out;
   }
@@ -616,7 +646,9 @@ function sendRobotCommand(cmd, extra) {
     originLat: state.pond.origin?.lat || 0,
     originLng: state.pond.origin?.lng || 0,
     timestamp: Date.now(),
+    antennaHeight: params.antennaHeight,
   };
+  let targets = null;
   if (cmd === 'start' && state.plannedPath.length) {
     // Encodage compact ("x,y;x,y;...") plutôt qu'un tableau Firestore de maps imbriquées :
     // un tracé de quelques centaines de cases dépassait 60 Ko une fois mis en forme par
@@ -637,11 +669,18 @@ function sendRobotCommand(cmd, extra) {
     doc.pumpAscentSpeed  = params.pumpAscentSpeed;
     doc.miniCycles       = params.miniCycles;
     doc.pumpFlow         = params.pumpFlow;
+    targets = { job: String(doc.timestamp), ...buildCellTargets(state.plannedPath) };
+    doc.targetsJob = targets.job;
   }
   if (extra) Object.assign(doc, extra);
-  window.db.collection('aquabot_commands').doc(getActiveRobotId())
-    .set(doc)
-    .catch(e => reportFirestoreError(e, 'Robot command error'));
+  const robotId = getActiveRobotId();
+  const commands = window.db.collection('aquabot_commands');
+  // Écriture atomique : le robot ne doit jamais voir la commande "start" sans le document de
+  // cibles qu'elle référence (targetsJob), voir fetchCellTargets() dans le firmware.
+  const batch = window.db.batch();
+  if (targets) batch.set(commands.doc(`${robotId}_targets`), targets);
+  batch.set(commands.doc(robotId), doc);
+  batch.commit().catch(e => reportFirestoreError(e, 'Robot command error'));
   // Les commandes "manual" sont réémises en continu (toutes les ~900ms) tant que le mode manuel
   // est ouvert, pour respecter le watchdog 2s du firmware — un toast à chaque envoi spammerait
   // l'utilisateur, donc on les passe sous silence (les vrais changements d'action restent
@@ -649,6 +688,36 @@ function sendRobotCommand(cmd, extra) {
   if (cmd !== 'manual') {
     showToast(cmd === 'assign' ? `Robot alloué à « ${state.pond.name} »` : `Commande "${cmd}" envoyée au robot`, 'success');
   }
+}
+
+// Cibles de pompage de chaque case du tracé, pour le robot réel — même logique que la simulation
+// (getCellBathyBaseline + computeCleaningResult) : descendre jusqu'au fond de curage visé, et
+// remonter au-dessus de la vase entre deux mini-cycles. Format compact attendu par le firmware
+// (fetchCellTargets) : "pleine,partielle" en cm par case, séparées par ";".
+// Quand la case vient d'un relevé géoréférencé (altitude du fond dur connue), ses profondeurs sont
+// exprimées sous un niveau d'eau de référence commun (waterAltRef) : le robot n'a plus qu'à les
+// décaler de la variation du niveau d'eau qu'il mesure en direct par l'altitude RTK. Sinon,
+// préfixe "d" : profondeurs telles que relevées, que le robot ne peut pas corriger.
+function buildCellTargets(path) {
+  const items = path.map(idx => {
+    const base = getCellBathyBaseline(idx);
+    return { base, res: computeCleaningResult(base) };
+  });
+  const surveyWaterAlts = items
+    .filter(it => Number.isFinite(it.base.bottomAlt))
+    .map(it => it.base.bottomAlt + it.base.mud + it.base.water);
+  const hasWaterAltRef = surveyWaterAlts.length > 0;
+  const waterAltRef = hasWaterAltRef
+    ? round3(surveyWaterAlts.reduce((a, b) => a + b, 0) / surveyWaterAlts.length)
+    : 0;
+  const cm = m => Math.round(m * 100);
+  const cellTargets = items.map(({ base, res }) => {
+    if (hasWaterAltRef && Number.isFinite(base.bottomAlt)) {
+      return cm(waterAltRef - (base.bottomAlt + res.mud)) + ',' + cm(waterAltRef - (base.bottomAlt + base.mud));
+    }
+    return 'd' + cm(res.water) + ',' + cm(base.water);
+  }).join(';');
+  return { cellTargets, waterAltRef, hasWaterAltRef };
 }
 
 // ── Liste des robots ─────────────────────────────────────────────────────────
@@ -1097,6 +1166,21 @@ function robotPresenceDetailsHTML(t) {
   if (t.energyWh !== undefined) lines.push(`⚡ ${t.energyWh.toFixed(0)} Wh consommés`);
   if (t.volumePumped !== undefined && t.volumePumped > 0) lines.push(`💧 ${t.volumePumped.toFixed(0)} L pompés`);
   if (t.mixerOn !== undefined) lines.push(`🌀 Malaxeur : ${t.mixerOn ? 'en marche' : 'à l\'arrêt'}`);
+  // Niveau d'eau mesuré par l'altitude RTK (voir updateWaterLevel() dans le firmware), et sa
+  // variation depuis le relevé bathymétrique qui sert de référence aux profondeurs de la pompe.
+  if (t.waterLevelOk && Number.isFinite(t.waterSurfaceAlt)) {
+    let wl = `🌊 Niveau d'eau : ${t.waterSurfaceAlt.toFixed(2)} m d'altitude`;
+    if (t.waterAltRef) {
+      const diffCm = Math.round((t.waterSurfaceAlt - t.waterAltRef) * 100);
+      wl += ` · ${diffCm >= 0 ? '+' : ''}${diffCm} cm depuis le relevé`;
+    }
+    lines.push(wl);
+  } else if (t.gpsDetected) {
+    lines.push('🌊 Niveau d\'eau : en attente d\'un fix RTK précis');
+  }
+  if (t.targetsSource === 'uniform' && ['moving', 'pumping', 'paused'].includes(t.robotState)) {
+    lines.push('⚠ Cibles par case non reçues — profondeur uniforme des paramètres utilisée');
+  }
   // Diagnostic matériel — uniquement ce que le firmware peut réellement vérifier (une poignée
   // de main I2C) : les 6 moteurs BTS7960 n'ont pas de capteur de retour (pas de courant mesuré
   // sur les propulseurs), donc on ne peut pas dire s'ils sont réellement débranchés, seulement
@@ -1163,7 +1247,10 @@ function subscribeRobotTelemetry(pondId) {
         const b = state.bathy;
         if (t.bathyCellIdx > b.currentStep && b.order.length) {
           for (let i = b.currentStep; i < Math.min(t.bathyCellIdx, b.order.length); i++) {
-            b.pendingReadings[b.order[i]] = { water: t.bathyWaterDepth ?? 0, mud: t.bathyMudDepth ?? 0 };
+            b.pendingReadings[b.order[i]] = {
+              water: t.bathyWaterDepth ?? 0, mud: t.bathyMudDepth ?? 0,
+              ...(t.bathyHasAlt && Number.isFinite(t.bathyBottomAlt) ? { bottomAlt: t.bathyBottomAlt } : {}),
+            };
           }
           b.currentStep = t.bathyCellIdx;
           b.markerIdx    = b.order[Math.min(b.currentStep, b.order.length - 1)];
@@ -1681,6 +1768,10 @@ let params = {
   waterDepth: 2.0, mudDepth: 0.3, pumpTime: 30,
   pumpDescentSpeed: 0.05, pumpAscentSpeed: 0.08,
   pumpFlow: 500, robotSpeed: 0.20, cellSize: 0.4,
+  // Hauteur de l'antenne GPS au-dessus de l'eau (m) — sert à afficher des altitudes absolues
+  // (niveau d'eau, fond) ; les corrections de profondeur de la pompe n'en dépendent pas, car elle
+  // s'annule entre le relevé et le chantier tant qu'elle ne change pas.
+  antennaHeight: 0.9,
   workMode: 'mini-cycles',   // standard | mini-cycles | double-pass | intensive
   // Forme du parcours planifié (voir planPath) : 'lines' = balayage en lignes (boustrophedon) ;
   // 'spiral' = anneaux concentriques depuis l'ANCRE du tuyau (berge), vers l'extérieur — respecte
@@ -2547,7 +2638,7 @@ function generateBathyAfterReading(beforeReading, cell, treated, seed) {
   const residualFrac = 0.03 + pseudoRandom01(cell.col, cell.row, seed + 201) * 0.06;
   const residualMud  = round3(beforeReading.mud * residualFrac);
   const water        = round3(beforeReading.water + (beforeReading.mud - residualMud));
-  return { water, mud: residualMud };
+  return withBottomAlt({ water, mud: residualMud }, beforeReading);
 }
 
 // Passage effectif de la machine sur une zone : retire une épaisseur de vase ABSOLUE (pas un
@@ -2561,7 +2652,7 @@ function generateBathyAfterReadingAbsolute(beforeReading, cell, reductionAvg, se
   const residual = Math.max(MIN_MUD, round3(beforeReading.mud * 0.06));
   const mud = Math.max(residual, round3(beforeReading.mud - reduction));
   const water = round3(beforeReading.water + (beforeReading.mud - mud));
-  return { water, mud: round3(mud) };
+  return withBottomAlt({ water, mud: round3(mud) }, beforeReading);
 }
 
 // Génère INSTANTANÉMENT (sans balayage animé) un relevé "après travaux" simulé, à partir du
@@ -2644,9 +2735,16 @@ function getCellBathyBaseline(cellIdx) {
   if (surveys.length) {
     const latest = surveys.reduce((a, b) => (b.date > a.date ? b : a));
     const r = latest.readings[cellIdx];
-    if (r) return { water: r.water, mud: r.mud };
+    if (r) return withBottomAlt({ water: r.water, mud: r.mud }, r);
   }
   return { water: params.waterDepth, mud: params.mudDepth };
+}
+// Le fond dur ne bouge pas quand on retire de la vase : une lecture dérivée d'une lecture
+// géoréférencée (relevé réel avec fix RTK) garde son altitude de fond — c'est ce repère fixe
+// qui rend les cibles de pompage indépendantes du niveau d'eau (voir buildCellTargets).
+function withBottomAlt(reading, source) {
+  if (source && Number.isFinite(source.bottomAlt)) reading.bottomAlt = source.bottomAlt;
+  return reading;
 }
 // Profondeur de la case en cours de travail, pour l'AFFICHAGE (coupe verticale) — recalculée à la
 // demande plutôt que lue depuis robot._cellBaseline, qui n'est qu'un cache local à l'appareil
@@ -2675,7 +2773,7 @@ function computeCleaningResult(baseline) {
     : Math.max(MIN_MUD, round3(baseline.mud * 0.05));
   mud = Math.min(mud, baseline.mud);
   const water = round3(total - mud);
-  return { water, mud: round3(mud) };
+  return withBottomAlt({ water, mud: round3(mud) }, baseline);
 }
 
 // Coche/décoche le suivi bathymétrique en direct — pris en compte au PROCHAIN démarrage
@@ -5784,6 +5882,7 @@ function saveParameters() {
     pWaterDepth:'waterDepth', pMudDepth:'mudDepth', pPumpTime:'pumpTime',
     pPumpDescentSpeed:'pumpDescentSpeed', pPumpAscentSpeed:'pumpAscentSpeed',
     pPumpFlow:'pumpFlow', pRobotSpeed:'robotSpeed', pCurageResidualMud:'curageResidualMud',
+    pAntennaHeight:'antennaHeight',
   };
   for (const [domId, key] of Object.entries(domMap)) {
     const el = document.getElementById(domId);
@@ -5813,7 +5912,7 @@ function updateCurageModeUI() {
 function loadDefaultParameters() {
   params.waterDepth = 2.0; params.mudDepth = 0.3; params.pumpTime = 30;
   params.pumpDescentSpeed = 0.05; params.pumpAscentSpeed = 0.08;
-  params.pumpFlow = 500; params.robotSpeed = 0.20;
+  params.pumpFlow = 500; params.robotSpeed = 0.20; params.antennaHeight = 0.9;
   syncParamsToDOM();
   showToast('Valeurs par défaut restaurées');
 }
@@ -5828,6 +5927,7 @@ function syncParamsToDOM() {
     pWaterDepth:'waterDepth', pMudDepth:'mudDepth', pPumpTime:'pumpTime',
     pPumpDescentSpeed:'pumpDescentSpeed', pPumpAscentSpeed:'pumpAscentSpeed',
     pPumpFlow:'pumpFlow', pRobotSpeed:'robotSpeed', pCurageResidualMud:'curageResidualMud',
+    pAntennaHeight:'antennaHeight',
   };
   // Ne jamais écraser un champ que l'utilisateur est en train de modifier sur CET appareil —
   // important maintenant que cette fonction peut aussi être déclenchée par un changement
