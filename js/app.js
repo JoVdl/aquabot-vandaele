@@ -1080,9 +1080,82 @@ function _resubscribeRobotPresence() {
     if (doc.exists) {
       _robotLastSeenAt   = Date.now();
       _robotPresenceData = doc.data();
+      _recordGpsHistory(_robotPresenceData);
     }
     updateRobotPresenceUI();
   });
+}
+
+// ── État GPS/RTK coloré + historique ─────────────────────────────────────────
+// Niveau : 0 pas de position (rouge), 1 GPS 3D (orange), 2 RTK flottant (jaune), 3 RTK fixé (vert).
+const GPS_LEVELS = [
+  { label: 'Pas de position', cls: 'gps-lvl-0' },
+  { label: 'GPS 3D',          cls: 'gps-lvl-1' },
+  { label: 'RTK flottant',    cls: 'gps-lvl-2' },
+  { label: 'RTK fixé',        cls: 'gps-lvl-3' },
+];
+function gpsLevel(t) {
+  if (!t || !t.gpsDetected) return 0;
+  if (t.carrierType === 2) return 3;
+  if (t.carrierType === 1) return 2;
+  return t.fixType >= 3 ? 1 : 0;
+}
+
+// Un échantillon toutes les 3 s sur 10 min, pour voir si la précision converge ou oscille.
+const GPS_HISTORY_MS = 10 * 60 * 1000;
+const GPS_HISTORY_STEP_MS = 3000;
+let _gpsHistory = [];
+function _recordGpsHistory(t) {
+  const now = Date.now();
+  const last = _gpsHistory[_gpsHistory.length - 1];
+  if (last && now - last.ts < GPS_HISTORY_STEP_MS) return;
+  _gpsHistory.push({ ts: now, level: gpsLevel(t), acc: t.accuracy });
+  while (_gpsHistory.length && now - _gpsHistory[0].ts > GPS_HISTORY_MS) _gpsHistory.shift();
+}
+
+// Barres de l'historique : couleur = niveau, hauteur = précision (échelle log, de ±10 m en bas à
+// ±1 cm en haut — plus haut = plus précis).
+function _gpsHistorySVG() {
+  const W = 200, H = 26, n = GPS_HISTORY_MS / GPS_HISTORY_STEP_MS, bw = W / n;
+  const bars = _gpsHistory.map((s, i) => {
+    const ok = s.level > 0 && Number.isFinite(s.acc) && s.acc > 0;
+    const frac = ok ? Math.max(0, Math.min(1, 1 - (Math.log10(s.acc) + 2) / 3)) : 0;
+    const h = 3 + frac * (H - 3);
+    return `<rect class="${GPS_LEVELS[s.level].cls}" x="${(i * bw).toFixed(2)}" y="${(H - h).toFixed(1)}" width="${Math.max(bw - 0.3, 0.6).toFixed(2)}" height="${h.toFixed(1)}"/>`;
+  }).join('');
+  return `<svg class="gps-history" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Précision GPS sur les 10 dernières minutes">${bars}</svg>`;
+}
+
+function gpsStatusHTML(t) {
+  const level = gpsLevel(t);
+  const lv = GPS_LEVELS[level];
+  const acc = level > 0 ? formatGpsAccuracy(t.accuracy) : null;
+  const sats = Number.isFinite(t.satellites) ? `${t.satellites} sat.` : '';
+  const head = !t.gpsDetected ? 'GPS non détecté' : lv.label;
+  // Libellés courts (widget étroit) ; le nom complet est dans l'infobulle.
+  const steps = [
+    { label: 'Position', title: 'Position GPS (3D)',      done: level >= 1 },
+    { label: 'Correct.', title: 'Corrections RTK reçues', done: !!t.ntripOk },
+    { label: 'Flottant', title: 'RTK flottant',           done: level >= 2 },
+    { label: 'Fixé',     title: 'RTK fixé (centimètre)',  done: level >= 3 },
+  ];
+  let hint;
+  if (!t.gpsDetected)       hint = 'Vérifier le câblage de la carte GPS';
+  else if (level === 0)     hint = 'Antenne dehors, ciel dégagé — la position arrive en 1 à 5 min';
+  else if (level === 3)     hint = 'Précision centimétrique';
+  else if (!t.ntripOk)      hint = 'En attente des corrections RTK';
+  else if (level === 1)     hint = 'Corrections reçues — passage en RTK avec un ciel bien dégagé';
+  else                      hint = 'Presque — se verrouille en RTK fixé avec un ciel bien dégagé';
+  return `<div class="gps-status ${lv.cls}">
+    <div class="gps-status-head">
+      <span class="gps-status-badge">${head}</span>
+      <span class="gps-status-meta">${[acc, sats].filter(Boolean).join(' · ')}</span>
+    </div>
+    <div class="gps-steps">${steps.map(s => `<span class="gps-step${s.done ? ' done' : ''}" title="${s.title}">${s.label}</span>`).join('')}</div>
+    ${_gpsHistorySVG()}
+    <div class="gps-history-legend"><span>−10 min</span><span>plus haut = plus précis</span><span>maintenant</span></div>
+    <div class="gps-status-hint">${hint}</div>
+  </div>`;
 }
 
 function updateRobotPresenceUI() {
@@ -1151,67 +1224,83 @@ function formatGpsAccuracy(m) {
   return m < 1 ? `±${Math.round(m * 100)} cm` : `±${m.toFixed(1)} m`;
 }
 
+// Texte venant de l'extérieur (nom d'étang saisi, nom du WiFi du robot) inséré dans du HTML.
+function escapeHTML(str) {
+  return String(str ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// Qualité du signal WiFi en barres, plus parlant que des dBm.
+function _wifiQuality(rssi) {
+  if (!Number.isFinite(rssi)) return null;
+  if (rssi >= -60) return { bars: 4, label: 'excellent' };
+  if (rssi >= -70) return { bars: 3, label: 'bon' };
+  if (rssi >= -80) return { bars: 2, label: 'faible' };
+  return { bars: 1, label: 'très faible' };
+}
+
+function _rpRow(label, value) {
+  return `<div class="rp-row"><span class="rp-lbl">${label}</span><span class="rp-val">${value}</span></div>`;
+}
+
+// Panneau Robot : état en pastille, bloc GPS/RTK coloré, puis lignes libellé/valeur — seulement ce
+// qui apporte une information (pas de « 0 Wh » ni de « malaxeur à l'arrêt » quand rien ne tourne).
 function robotPresenceDetailsHTML(t) {
-  const lines = [];
-  const sats = Number.isFinite(t.satellites) ? ` · ${t.satellites} satellites` : '';
-  if (Number.isFinite(t.lat) && Number.isFinite(t.lng) && (t.lat || t.lng)) {
-    const acc = formatGpsAccuracy(t.accuracy);
-    lines.push(`📍 ${t.lat.toFixed(6)}, ${t.lng.toFixed(6)}`
-      + (t.fixLabel ? ` · ${t.fixLabel}` : '')
-      + (acc ? ` (${acc})` : '')
-      + sats);
-  } else if (t.gpsDetected) {
-    lines.push(`📍 Pas encore de position GPS${sats} — antenne dehors, ciel dégagé`);
-  }
   const pond = t.pondId ? state.ponds.find(p => p.id === t.pondId) : null;
-  lines.push(`🤖 ${ROBOT_STATE_LABELS[t.robotState] || t.robotState || '—'}`
-    + (pond ? ` · étang « ${pond.name} »` : ''));
-  if (t.currentCellIdx) lines.push(`🧩 Case ${t.currentCellIdx}`);
-  if (t.energyWh !== undefined) lines.push(`⚡ ${t.energyWh.toFixed(0)} Wh consommés`);
-  if (t.volumePumped !== undefined && t.volumePumped > 0) lines.push(`💧 ${t.volumePumped.toFixed(0)} L pompés`);
-  if (t.mixerOn !== undefined) lines.push(`🌀 Malaxeur : ${t.mixerOn ? 'en marche' : 'à l\'arrêt'}`);
+  const working = ['moving', 'pumping', 'paused'].includes(t.robotState);
+  const stateLabel = ROBOT_STATE_LABELS[t.robotState] || t.robotState || '—';
+  let html = `<div class="rp-state">
+    <span class="rp-chip rp-chip-${escapeHTML(t.robotState || 'stopped')}">${escapeHTML(stateLabel.charAt(0).toUpperCase() + stateLabel.slice(1))}</span>
+    ${pond ? `<span class="rp-pond" title="Étang alloué">${escapeHTML(pond.name)}</span>` : ''}
+  </div>`;
+  if (t.targetsSource === 'uniform' && working) {
+    html += '<div class="rp-alert">Cibles par case non reçues — profondeur uniforme des paramètres utilisée</div>';
+  }
+  html += gpsStatusHTML(t);
+
+  const rows = [];
+  if (working && t.currentCellIdx) rows.push(_rpRow('Case', `n° ${t.currentCellIdx}`));
+  if (t.volumePumped > 0) rows.push(_rpRow('Pompé', `${Math.round(t.volumePumped)} L`));
+  if (t.energyWh > 0)     rows.push(_rpRow('Énergie', `${Math.round(t.energyWh)} Wh`));
+  if (t.mixerOn)          rows.push(_rpRow('Malaxeur', 'en marche'));
+
   // Niveau d'eau mesuré par l'altitude RTK (voir updateWaterLevel() dans le firmware), et sa
   // variation depuis le relevé bathymétrique qui sert de référence aux profondeurs de la pompe.
   if (t.waterLevelOk && Number.isFinite(t.waterSurfaceAlt)) {
-    let wl = `🌊 Niveau d'eau : ${t.waterSurfaceAlt.toFixed(2)} m d'altitude`;
+    let v = `${t.waterSurfaceAlt.toFixed(2)} m`;
     if (t.waterAltRef) {
-      const diffCm = Math.round((t.waterSurfaceAlt - t.waterAltRef) * 100);
-      wl += ` · ${diffCm >= 0 ? '+' : ''}${diffCm} cm depuis le relevé`;
+      const d = Math.round((t.waterSurfaceAlt - t.waterAltRef) * 100);
+      v += ` <span class="rp-sub">${d >= 0 ? '+' : ''}${d} cm vs relevé</span>`;
     }
-    lines.push(wl);
+    rows.push(_rpRow('Niveau d\'eau', v));
   } else if (t.gpsDetected) {
-    lines.push('🌊 Niveau d\'eau : en attente d\'un fix RTK précis');
+    rows.push(_rpRow('Niveau d\'eau', '<span class="rp-muted">attend le RTK fixé</span>'));
   }
-  if (t.targetsSource === 'uniform' && ['moving', 'pumping', 'paused'].includes(t.robotState)) {
-    lines.push('⚠ Cibles par case non reçues — profondeur uniforme des paramètres utilisée');
+
+  if (t.ntripBase) {
+    const km = t.ntripBaseKm > 0 ? ` · ${t.ntripBaseKm.toFixed(1).replace('.', ',')} km` : '';
+    // Au-delà de ~35 km de la base, le RTK centimétrique n'est plus garanti.
+    const far = t.ntripBaseKm > 35 ? ' <span class="rp-warn">trop loin</span>' : '';
+    const nearby = (Number.isFinite(t.ntripBasesNearby) && t.ntripBaseKm > 0)
+      ? `<span class="rp-sub rp-block">${t.ntripBasesNearby} base${t.ntripBasesNearby > 1 ? 's' : ''} à moins de 35 km</span>` : '';
+    rows.push(_rpRow('Base RTK', `${escapeHTML(t.ntripBase)}${km}${far}${nearby}`));
   }
-  // Diagnostic matériel — uniquement ce que le firmware peut réellement vérifier (une poignée
-  // de main I2C) : les 6 moteurs BTS7960 n'ont pas de capteur de retour (pas de courant mesuré
-  // sur les propulseurs), donc on ne peut pas dire s'ils sont réellement débranchés, seulement
-  // ce qui leur est commandé.
-  const capteurs = [];
-  if (t.gpsDetected !== undefined)  capteurs.push(t.gpsDetected  ? 'GPS ✓'      : 'GPS ✗ non détecté');
-  if (t.compassReady !== undefined) capteurs.push(t.compassReady ? 'Boussole ✓' : 'Boussole ✗ non détectée');
-  if (capteurs.length) lines.push(`🔧 ${capteurs.join(' · ')}`);
-  if (t.ntripOk !== undefined) {
-    let base = '';
-    if (t.ntripBase) {
-      const km = t.ntripBaseKm > 0 ? ` à ${t.ntripBaseKm.toFixed(1).replace('.', ',')} km` : '';
-      // Au-delà de ~35 km de la base, le RTK centimétrique n'est plus garanti.
-      const far = t.ntripBaseKm > 35 ? ' ⚠ trop loin pour le cm' : '';
-      base = ` (base ${t.ntripBase}${km}${far})`;
-    }
-    lines.push(`🛰 Corrections RTK : ${t.ntripOk ? 'reçues' : 'non reçues'}${base}`);
-    if (t.ntripBase && Number.isFinite(t.ntripBasesNearby) && t.ntripBaseKm > 0) {
-      lines.push(`📡 ${t.ntripBasesNearby} base${t.ntripBasesNearby > 1 ? 's' : ''} Centipède à moins de 35 km`);
-    }
-  }
+
+  // Diagnostic matériel — uniquement ce que le firmware peut réellement vérifier (une poignée de
+  // main I2C) : les moteurs n'ont pas de capteur de retour, on ne peut pas dire s'ils sont branchés.
+  const sensors = [];
+  if (t.gpsDetected !== undefined)  sensors.push(`<span class="rp-sensor ${t.gpsDetected ? 'ok' : 'ko'}">GPS</span>`);
+  if (t.compassReady !== undefined) sensors.push(`<span class="rp-sensor ${t.compassReady ? 'ok' : 'ko'}">Boussole</span>`);
+  if (sensors.length) rows.push(_rpRow('Capteurs', sensors.join('')));
+
   if (t.wifiSsid) {
-    lines.push(`📶 ${t.wifiSsid}`
-      + (t.wifiIp ? ` · IP ${t.wifiIp}` : '')
-      + (t.wifiRssi !== undefined ? ` · ${t.wifiRssi} dBm` : ''));
+    const q = _wifiQuality(t.wifiRssi);
+    const bars = q ? `<span class="wifi-bars" title="Signal ${q.label} (${t.wifiRssi} dBm)">${[1, 2, 3, 4].map(i => `<i class="${i <= q.bars ? 'on' : ''}"></i>`).join('')}</span>` : '';
+    rows.push(_rpRow('Réseau', `${bars}<span title="${t.wifiIp ? 'IP ' + escapeHTML(t.wifiIp) : ''}">${escapeHTML(t.wifiSsid)}</span>`));
   }
-  return lines.map(l => `<div>${l}</div>`).join('');
+  if (Number.isFinite(t.lat) && Number.isFinite(t.lng) && (t.lat || t.lng)) {
+    rows.push(_rpRow('Position', `<span class="rp-coord">${t.lat.toFixed(6)}, ${t.lng.toFixed(6)}</span>`));
+  }
+  return html + `<div class="rp-rows">${rows.join('')}</div>`;
 }
 
 // Écouter la télémétrie GPS du robot en temps réel

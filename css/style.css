@@ -156,6 +156,75 @@ svg { display: block; }
 }
 .robot-presence-details:empty { display: none; }
 
+/* État GPS/RTK coloré en tête du panneau Robot (voir gpsStatusHTML) — rouge : pas de position,
+   orange : GPS 3D, jaune : RTK flottant, vert : RTK fixé. */
+.gps-lvl-0 { --gps: #ef4444; }
+.gps-lvl-1 { --gps: #f97316; }
+.gps-lvl-2 { --gps: #eab308; }
+.gps-lvl-3 { --gps: #22c55e; }
+.gps-status {
+  border: 1px solid var(--gps); border-radius: var(--radius-sm); padding: 6px 7px; margin: 2px 0 4px;
+  background: color-mix(in srgb, var(--gps) 12%, transparent);
+}
+.gps-status-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.gps-status-badge {
+  background: var(--gps); color: #111; font-weight: 800; font-size: 11px;
+  padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+}
+.gps-lvl-0 .gps-status-badge { color: #fff; }
+.gps-status-meta { font-size: 10.5px; font-weight: 700; color: var(--text-1); white-space: nowrap; }
+.gps-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; margin: 6px 0 5px; }
+.gps-step {
+  font-size: 8.5px; text-align: center; color: var(--text-3); line-height: 1.2;
+  padding-top: 3px; border-top: 3px solid var(--border);
+}
+.gps-step.done { color: var(--text-1); font-weight: 700; border-top-color: var(--gps); }
+.gps-history { display: block; width: 100%; height: 26px; background: rgba(127, 127, 127, 0.14); border-radius: 3px; }
+.gps-history rect { fill: var(--gps); }
+.gps-history-legend { display: flex; justify-content: space-between; font-size: 8px; color: var(--text-3); margin-top: 2px; }
+.gps-status-hint { font-size: 9.5px; color: var(--text-2); margin-top: 4px; line-height: 1.3; }
+
+/* Reste du panneau Robot : état en pastille + lignes libellé/valeur (voir robotPresenceDetailsHTML) */
+.robot-presence-details:has(.rp-rows) { padding-left: 0; gap: 0; }
+.rp-state { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0 6px; }
+.rp-chip {
+  font-size: 10.5px; font-weight: 700; padding: 2px 9px; border-radius: 999px;
+  color: var(--text-1); border: 1px solid var(--border); background: var(--bg-card-2);
+}
+.rp-chip-moving  { border-color: var(--accent);  background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.rp-chip-pumping { border-color: var(--success); background: color-mix(in srgb, var(--success) 16%, transparent); }
+.rp-chip-paused  { border-color: #f59e0b;        background: color-mix(in srgb, #f59e0b 16%, transparent); }
+.rp-chip-manual  { border-color: #a855f7;        background: color-mix(in srgb, #a855f7 16%, transparent); }
+.rp-pond { font-size: 10.5px; font-weight: 600; color: var(--text-2); }
+.rp-alert {
+  font-size: 9.5px; color: var(--danger); font-weight: 600; margin-bottom: 4px;
+  padding: 4px 6px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+.rp-rows { display: flex; flex-direction: column; margin-top: 2px; }
+.rp-row {
+  display: grid; grid-template-columns: 70px 1fr; gap: 6px; align-items: baseline;
+  padding: 4px 0; border-top: 1px solid var(--border); font-size: 10.5px;
+}
+.rp-lbl { color: var(--text-3); }
+.rp-val { color: var(--text-1); font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.rp-sub { font-weight: 400; color: var(--text-3); font-size: 9.5px; }
+.rp-block { display: block; }
+.rp-muted { color: var(--text-3); font-weight: 400; }
+.rp-warn { color: var(--danger); font-weight: 700; }
+.rp-coord { font-weight: 500; color: var(--text-2); }
+.rp-sensor { display: inline-block; font-size: 9.5px; padding: 0 6px; border-radius: 999px; margin: 0 3px 2px 0; }
+.rp-sensor.ok { color: var(--success); background: color-mix(in srgb, var(--success) 15%, transparent); }
+.rp-sensor.ko { color: var(--danger);  background: color-mix(in srgb, var(--danger) 13%, transparent); }
+.rp-sensor.ok::before { content: '✓ '; }
+.rp-sensor.ko::before { content: '✗ '; }
+.wifi-bars { display: inline-flex; align-items: flex-end; gap: 1px; height: 9px; margin-right: 5px; vertical-align: -1px; }
+.wifi-bars i { width: 3px; border-radius: 1px; background: var(--border); }
+.wifi-bars i:nth-child(1) { height: 3px; }
+.wifi-bars i:nth-child(2) { height: 5px; }
+.wifi-bars i:nth-child(3) { height: 7px; }
+.wifi-bars i:nth-child(4) { height: 9px; }
+.wifi-bars i.on { background: var(--success); }
+
 /* Marqueur de position réelle du robot sur la carte, visible même en mode Simulation */
 .robot-ghost-marker {
   width: 26px; height: 26px; border-radius: 50%;
@@ -431,9 +500,9 @@ svg { display: block; }
   overflow: hidden;
 }
 /* Même carte que Coupe verticale, côté opposé (gauche) */
-.robot-status-widget { left: 10px; right: auto; width: 180px; }
+.robot-status-widget { left: 10px; right: auto; width: 210px; }
 .robot-status-widget .robot-presence { margin-top: 0; }
-.robot-status-widget .robot-presence-details { padding-left: 14px; }
+.robot-status-widget .robot-presence-details { padding-left: 0; }
 .section-widget-header {
   display: flex; align-items: center; justify-content: space-between; gap: 6px;
   padding: 6px 9px; cursor: pointer;
