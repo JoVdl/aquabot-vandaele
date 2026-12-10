@@ -12,7 +12,7 @@
       document.documentElement.setAttribute('data-theme', theme);
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=155">
+  <link rel="stylesheet" href="css/style.css?v=156">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
   <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" crossorigin=""/>
 </head>
@@ -33,7 +33,7 @@
         <span class="logo-title">AquaBot <span class="logo-company">Vandaele</span></span>
         <!-- Numéro de version — à incrémenter de 1 à chaque push vers main (voir CLAUDE.md),
              pour que l'utilisateur voie en un coup d'œil si son appareil a la dernière version. -->
-        <span class="logo-version" id="appVersion">v155</span>
+        <span class="logo-version" id="appVersion">v156</span>
       </div>
     </div>
     <div class="header-status">
@@ -179,6 +179,7 @@
                   <div class="depth-item"><span class="depth-lbl">Vase</span><span class="depth-val"><span id="depthMud">—</span> m</span></div>
                   <div class="depth-item"><span class="depth-lbl">Pompe</span><span class="depth-val accent"><span id="depthPump">0.00</span> m</span></div>
                 </div>
+                <div class="depth-source" id="depthSource"></div>
                 <div class="depth-row">
                   <div class="depth-item" style="flex:1">
                     <span class="depth-lbl">Tuyau nécessaire</span>
@@ -1138,6 +1139,6 @@
     window.db = firebase.firestore();
   } catch(e) { console.warn("Firebase init failed:", e.message); }
 </script>
-<script src="js/app.js?v=155"></script>
+<script src="js/app.js?v=156"></script>
 </body>
 </html>

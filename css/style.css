@@ -610,6 +610,7 @@ svg { display: block; }
 #sectionCanvas { max-width: 100%; height: auto; border-radius: var(--radius-sm); }
 
 .depth-row { display: flex; border-top: 1px solid var(--border); }
+.depth-source { font-size: 10px; color: var(--text-3); text-align: center; padding: 0 6px 6px; }
 .depth-item { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 8px 4px; border-right: 1px solid var(--border); }
 .depth-item:last-child { border-right: none; }
 .depth-lbl { font-size: 9px; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.5px; }

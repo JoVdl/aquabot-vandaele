@@ -2746,17 +2746,63 @@ function withBottomAlt(reading, source) {
   if (source && Number.isFinite(source.bottomAlt)) reading.bottomAlt = source.bottomAlt;
   return reading;
 }
-// Profondeur de la case en cours de travail, pour l'AFFICHAGE (coupe verticale) — recalculée à la
-// demande plutôt que lue depuis robot._cellBaseline, qui n'est qu'un cache local à l'appareil
-// PILOTANT la simulation (jamais synchronisé via saveSimState/télémétrie) : un appareil simple
-// spectateur (voir subscribeSimState), ou ce même appareil après un rechargement de page en plein
-// cycle, ne l'aurait sinon jamais et retombait à tort sur les valeurs génériques des paramètres.
-function currentWorkingCellBaseline() {
+// Niveau d'eau mesuré en direct par le robot réel (altitude RTK, voir updateWaterLevel() dans le
+// firmware), ou null s'il n'est pas disponible/récent ou concerne un autre étang.
+function liveWaterSurfaceAlt() {
+  if (state.robotMode !== 'real') return null;
+  const t = _robotPresenceData;
+  if (!t || !t.waterLevelOk || !Number.isFinite(t.waterSurfaceAlt)) return null;
+  if (state.pond && t.pondId && t.pondId !== state.pond.id) return null;
+  if (!_robotLastSeenAt || Date.now() - _robotLastSeenAt > 30000) return null;
+  return t.waterSurfaceAlt;
+}
+
+// Sommes du dernier relevé de l'étang, mises en cache (la coupe se redessine en continu).
+let _sectionAvgCache = null;
+function _latestSurveyTotals() {
+  const surveys = state.pond?.bathySurveys || [];
+  if (!surveys.length) return null;
+  const latest = surveys.reduce((a, b) => (b.date > a.date ? b : a));
+  const key = `${state.pond.id}:${latest.id}:${latest.date}:${state.bathy._liveRevision || 0}`;
+  if (_sectionAvgCache?.key === key) return _sectionAvgCache;
+  const c = { key, n: 0, sumWater: 0, sumMud: 0, geoN: 0, sumSurveyLevel: 0 };
+  for (const r of latest.readings) {
+    if (!r) continue;
+    c.n++; c.sumWater += r.water; c.sumMud += r.mud;
+    if (Number.isFinite(r.bottomAlt)) { c.geoN++; c.sumSurveyLevel += r.bottomAlt + r.mud + r.water; }
+  }
+  _sectionAvgCache = c;
+  return c;
+}
+
+// Profondeurs affichées dans la coupe verticale — plus de valeurs figées des paramètres :
+// pendant le travail d'une case, son dernier relevé ; sinon, la moyenne de l'étang sur le dernier
+// relevé. En mode Robot réel, l'eau est recalculée avec le niveau d'eau mesuré en direct pour les
+// cases dont le relevé est géoréférencé (le fond dur ne bouge pas, seul le niveau d'eau varie).
+// Recalculé à la demande plutôt que lu depuis robot._cellBaseline, cache local à l'appareil qui
+// pilote la simulation (un appareil spectateur ne l'aurait jamais).
+function sectionDisplayDepths() {
+  const live = liveWaterSurfaceAlt();
   const path = state.plannedPath, idx = state.robot.currentCellIdx;
   if (state.robot.pumpState !== 'idle' && path && idx < path.length) {
-    return getCellBathyBaseline(path[idx]);
+    const b = getCellBathyBaseline(path[idx]);
+    const shift = (live !== null && Number.isFinite(b.bottomAlt)) ? live - (b.bottomAlt + b.mud + b.water) : null;
+    return { water: Math.max(0, b.water + (shift ?? 0)), mud: b.mud, source: 'Case en cours', shift, fromSurvey: true };
   }
-  return { water: params.waterDepth, mud: params.mudDepth };
+  const c = _latestSurveyTotals();
+  if (c && c.n) {
+    const shift = (live !== null && c.geoN) ? live - c.sumSurveyLevel / c.geoN : null;
+    const water = shift !== null ? (c.sumWater + c.geoN * live - c.sumSurveyLevel) / c.n : c.sumWater / c.n;
+    return { water: Math.max(0, water), mud: c.sumMud / c.n, source: 'Moyenne de l\'étang', shift, fromSurvey: true };
+  }
+  return { water: params.waterDepth, mud: params.mudDepth, source: 'Valeurs par défaut (aucun relevé)', shift: null, fromSurvey: false };
+}
+function sectionDepthSourceLabel(d) {
+  if (d.shift !== null) {
+    const cm = Math.round(d.shift * 100);
+    return `${d.source} · eau au niveau actuel (${cm >= 0 ? '+' : ''}${cm} cm vs relevé)`;
+  }
+  return d.fromSurvey ? `${d.source} · niveau d'eau du relevé` : d.source;
 }
 // Résultat physique du nettoyage d'une case selon l'objectif de curage courant (params.curageMode)
 // — utilisé à la fois pour fixer la profondeur cible du robot (voir simulationTick) et, si le
@@ -6271,11 +6317,9 @@ function renderSectionCanvas() {
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, W, H);
 
-  // Profondeur RÉELLE de la case en cours de travail (dernier relevé bathymétrique — voir
-  // getCellBathyBaseline/simulationTick) plutôt que la valeur générique des paramètres, sans quoi
-  // la coupe verticale ne reflétait jamais la vase réellement mesurée et pouvait même désaligner
-  // visuellement la pompe (sa profondeur cible réelle diffère désormais de ce repère générique).
-  const baseline = currentWorkingCellBaseline();
+  // Profondeurs réelles (relevé, niveau d'eau du moment) plutôt que les valeurs génériques des
+  // paramètres — voir sectionDisplayDepths.
+  const baseline = sectionDisplayDepths();
   const wd = baseline.water, md = baseline.mud;
   const tot = wd + md + 0.3, pd = state.robot.pumpDepth;
   const rW  = 40, padL = rW+8, padT = 16, padB = 16;
@@ -7097,11 +7141,12 @@ function updateUI() {
   const wm = WORK_MODES[params.workMode];
   if (wm) setText('dashWorkModeLabel', wm.label);
 
-  // Depths — profondeur RÉELLE de la case en cours de travail si disponible (voir
-  // getCellBathyBaseline/simulationTick), repli sur les paramètres génériques sinon.
-  const sectionBaseline = currentWorkingCellBaseline();
-  setText('depthWater', sectionBaseline.water.toFixed(2));
-  setText('depthMud',   sectionBaseline.mud.toFixed(2));
+  // Depths — voir sectionDisplayDepths (case en cours, sinon moyenne de l'étang, corrigées du
+  // niveau d'eau en direct quand le robot réel le mesure).
+  const sectionDepths = sectionDisplayDepths();
+  setText('depthWater', sectionDepths.water.toFixed(2));
+  setText('depthMud',   sectionDepths.mud.toFixed(2));
+  setText('depthSource', sectionDepthSourceLabel(sectionDepths));
   // En mode Robot réel, pumpDepth vient de la télémétrie ESP32 (subscribeRobotTelemetry) — un
   // champ manquant ou une lecture capteur défaillante peut y transiter en NaN plutôt qu'un
   // simple 0, ce qui affichait littéralement "NaN m" à l'écran.
