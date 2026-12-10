@@ -151,6 +151,7 @@ int    carrierType = 0;   // 0=no RTK, 1=float, 2=fixed
 bool   gpsValid    = false;
 float  gpsAltMSL   = 0;     // m — altitude de l'antenne (niveau moyen de la mer)
 float  gpsVAcc     = 99.0f; // m — précision verticale estimée par le récepteur
+int    gpsSIV      = 0;     // nombre de satellites utilisés
 
 // ── Niveau d'eau (voir updateWaterLevel) ──────────────────────────────
 float p_antennaHeight      = DEFAULT_ANTENNA_HEIGHT;
@@ -655,6 +656,7 @@ void readGPS() {
   gpsHeading  = gps.getHeading() * 1e-5f;             // 1e-5° → °
   gpsAltMSL   = gps.getAltitudeMSL() / 1000.0f;       // mm → m
   gpsVAcc     = gps.getVerticalAccEst() / 1000.0f;    // mm → m
+  gpsSIV      = gps.getSIV();
 
   // Position valide si fix 3D ET origine chargée
   gpsValid = (fixType >= 3) && originLoaded;
@@ -772,9 +774,15 @@ void oledUpdate() {
 
   // GPS + boussole sur une seule ligne pour laisser la place aux infos de progression
   // ci-dessous (écran déjà plein à 7 lignes de texte sur 64px de haut).
+  // État réel du fix (gpsValid exige en plus un étang alloué : il affichait "---" même avec
+  // une position) + nombre de satellites — 20 caractères max (21 par ligne à cette taille).
   oled.print("GPS:");
-  oled.print(!gpsDetected ? "absent" : (gpsValid ? "fix" : "---"));
-  oled.print(" Bou:");
+  if (!gpsDetected) oled.print("absent");
+  else {
+    oled.print(carrierType == 2 ? "RTKfix" : carrierType == 1 ? "RTKflt" : fixType >= 3 ? "3D" : "---");
+    oled.print(" "); oled.print(gpsSIV); oled.print("s");
+  }
+  oled.print(" B:");
   oled.println(compassReady ? "ok" : "non");
 
   // État RÉEL du robot (pas la dernière commande reçue, qui peut être un no-op — ex. "start"
@@ -1202,6 +1210,7 @@ void sendTelemetry() {
     "\"x\":"             + fsD(currentPos.x) + ","
     "\"y\":"             + fsD(currentPos.y) + ","
     "\"fixType\":"       + fsI(fixType)      + ","
+    "\"satellites\":"    + fsI(gpsSIV)       + ","
     "\"carrierType\":"   + fsI(carrierType)  + ","
     "\"fixLabel\":"      + fsS(fixStr)       + ","
     "\"accuracy\":"      + fsD(reportAcc)    + ","
@@ -1568,6 +1577,15 @@ void loop() {
   if (now - lastHeartbeat >= 1000) {
     lastHeartbeat = now;
     Serial.println("[LOOP] t=" + String(now) + " dt=" + String(dt, 3));
+  }
+  // État du GPS toutes les 10 s — pour suivre l'acquisition (satellites, puis fix, puis RTK).
+  static unsigned long lastGpsLog = 0;
+  if (gpsDetected && now - lastGpsLog >= 10000) {
+    lastGpsLog = now;
+    const char* f = carrierType == 2 ? "RTK fixé" : carrierType == 1 ? "RTK flottant" : fixType >= 3 ? "GPS 3D" : "pas de fix";
+    Serial.println("[GPS] " + String(f) + " — " + String(gpsSIV) + " satellites"
+                   + (fixType >= 3 ? String(" — précision ") + String(gpsAccuracy, 3) + " m — " + String(gpsLat, 8) + ", " + String(gpsLng, 8)
+                                  : String("")));
   }
 
   // Corrections RTK → GPS

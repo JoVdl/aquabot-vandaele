@@ -1153,11 +1153,15 @@ function formatGpsAccuracy(m) {
 
 function robotPresenceDetailsHTML(t) {
   const lines = [];
+  const sats = Number.isFinite(t.satellites) ? ` · ${t.satellites} satellites` : '';
   if (Number.isFinite(t.lat) && Number.isFinite(t.lng) && (t.lat || t.lng)) {
     const acc = formatGpsAccuracy(t.accuracy);
     lines.push(`📍 ${t.lat.toFixed(6)}, ${t.lng.toFixed(6)}`
       + (t.fixLabel ? ` · ${t.fixLabel}` : '')
-      + (acc ? ` (${acc})` : ''));
+      + (acc ? ` (${acc})` : '')
+      + sats);
+  } else if (t.gpsDetected) {
+    lines.push(`📍 Pas encore de position GPS${sats} — antenne dehors, ciel dégagé`);
   }
   const pond = t.pondId ? state.ponds.find(p => p.id === t.pondId) : null;
   lines.push(`🤖 ${ROBOT_STATE_LABELS[t.robotState] || t.robotState || '—'}`
