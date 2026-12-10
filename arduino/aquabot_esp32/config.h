@@ -14,19 +14,14 @@
 // currentPondId dans aquabot_esp32.ino). Doit rester identique à ROBOT_ID dans js/app.js.
 #define ROBOT_ID  "robot1"
 
-// ── Géolocalisation WiFi de secours (quand le GPS n'a pas de fix) ──────
-// Mozilla Location Service : scanne les bornes WiFi alentour et estime une position à partir
-// de leur base (crowdsourcée, gratuite, sans carte bancaire). "test" est la clé publique de
-// démonstration de Mozilla — explicitement prévue pour ce genre d'usage personnel/petit volume
-// (limitée en débit, jamais destinée à de la production). Precision très variable selon la
-// zone (peut échouer en zone rurale peu cartographiée) — toujours affichée comme
-// "approximative" côté app, jamais confondue avec un vrai fix GPS.
-#define MLS_API_KEY "test"
-
 // ── NTRIP Centipède (corrections RTK via internet) ────────────────────
 #define NTRIP_HOST        "caster.centipede.fr"
 #define NTRIP_PORT        2101
-#define NTRIP_MOUNTPOINT  "NEAREST"        // sélection auto de la base la plus proche
+// Point de montage = base de référence. "NEAREST" demande au serveur la base la plus proche
+// (le robot lui envoie sa position, trame GGA, voir sendNtripGGA()). Si le serveur ne le
+// reconnaît pas, le moniteur série l'indique au démarrage : mettre alors ici le nom d'une
+// base proche relevé sur map.centipede.fr.
+#define NTRIP_MOUNTPOINT  "NEAREST"
 #define NTRIP_USER        "centipede"
 #define NTRIP_PASS        "centipede"
 // Base64("centipede:centipede") — ne pas modifier

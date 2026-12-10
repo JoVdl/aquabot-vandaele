@@ -65,6 +65,11 @@ bool   gpsDetected      = false; // vrai si gps.begin() a réussi au démarrage 
 WiFiClient ntripClient;
 bool       ntripConnected    = false;
 unsigned long ntripLastTry   = 0;
+unsigned long ntripRetryDelay = NTRIP_RECONNECT_MS;
+unsigned long ntripLastDataMs = 0;
+unsigned long ntripLastGgaMs  = 0;
+unsigned long ntripLastLogMs  = 0;
+uint32_t      ntripBytesSinceLog = 0;
 
 // ── Structure 2D ─────────────────────────────────────────────────────
 struct Vec2 { float x, y; };
@@ -163,12 +168,6 @@ String pendingTargetsJob      = "";
 int    targetsFetchAttempts   = 0;
 #define TARGETS_FETCH_MAX_ATTEMPTS 5
 
-// ── Position de secours par géolocalisation WiFi (voir wifiGeolocate()) ─
-double fallbackLat = 0, fallbackLng = 0;
-float  fallbackAccuracy  = 0;
-bool   fallbackValid     = false;
-unsigned long lastWifiGeolocate = 0;
-#define WIFI_GEOLOCATE_INTERVAL_MS 60000
 
 // ── Boussole ──────────────────────────────────────────────────────────
 float currentHeading = 0;  // degrés, 0 = Nord — cap courant du robot
@@ -432,9 +431,37 @@ void controlThrusters() {
 // ─────────────────────────────────────────────────────────────────────
 // NTRIP — corrections RTK depuis Centipède
 // ─────────────────────────────────────────────────────────────────────
+#define NTRIP_RETRY_AFTER_REFUSAL_MS 60000  // serveur qui refuse (point de montage inconnu…) : ne pas insister toutes les 10 s
+#define NTRIP_SILENCE_MS             30000  // connecté mais plus rien reçu depuis : on se reconnecte
+#define NTRIP_GGA_INTERVAL_MS        10000
+#define NTRIP_CHUNK                    256
+#define NTRIP_MAX_PER_LOOP            2048
+
+// Position du robot envoyée au serveur NTRIP (trame NMEA GGA) : un point de montage « base la plus
+// proche » en a besoin pour choisir la base ; une base fixe l'ignore simplement. Seulement avec un
+// fix GPS (sans position, rien à envoyer).
+void sendNtripGGA() {
+  if (fixType < 2) return;
+  double alat = fabs(gpsLat), alng = fabs(gpsLng);
+  int latDeg = (int)alat, lngDeg = (int)alng;
+  char lat[16], lng[16], body[128], line[160];
+  snprintf(lat, sizeof lat, "%02d%08.5f", latDeg, (alat - latDeg) * 60.0);
+  snprintf(lng, sizeof lng, "%03d%08.5f", lngDeg, (alng - lngDeg) * 60.0);
+  int quality = (carrierType == 2) ? 4 : (carrierType == 1) ? 5 : 1;
+  snprintf(body, sizeof body, "GPGGA,%02d%02d%02d.00,%s,%c,%s,%c,%d,%02d,1.0,%.1f,M,0.0,M,,",
+           gps.getHour(), gps.getMinute(), gps.getSecond(),
+           lat, gpsLat >= 0 ? 'N' : 'S', lng, gpsLng >= 0 ? 'E' : 'W',
+           quality, gps.getSIV(), gpsAltMSL);
+  uint8_t cs = 0;
+  for (const char* p = body; *p; p++) cs ^= (uint8_t)*p;
+  snprintf(line, sizeof line, "$%s*%02X\r\n", body, cs);
+  ntripClient.print(line);
+}
+
 bool connectNTRIP() {
   Serial.println("[NTRIP] Connexion à " NTRIP_HOST "...");
-  if (!ntripClient.connect(NTRIP_HOST, NTRIP_PORT)) {
+  ntripRetryDelay = NTRIP_RECONNECT_MS;
+  if (!ntripClient.connect(NTRIP_HOST, NTRIP_PORT, 5000)) {
     Serial.println("[NTRIP] Echec connexion");
     return false;
   }
@@ -443,36 +470,98 @@ bool connectNTRIP() {
                "Authorization: Basic " NTRIP_AUTH_B64 "\r\n"
                "\r\n";
   ntripClient.print(req);
-  delay(600);
-  // Ignorer l'en-tête HTTP
-  while (ntripClient.available()) {
-    String line = ntripClient.readStringUntil('\n');
-    if (line == "\r") break;
+
+  // Première ligne de la réponse : "ICY 200 OK" (ou "HTTP/1.x 200") = flux de corrections ;
+  // "SOURCETABLE 200 OK" = point de montage inconnu (le serveur renvoie alors la liste de ses
+  // bases, des dizaines de Ko, puis coupe) ; "HTTP/1.x 401" = identifiants refusés. Avant, la
+  // réponse n'était pas vérifiée : "corrections RTK actives" s'affichait dans tous les cas.
+  unsigned long t0 = millis();
+  while (!ntripClient.available() && ntripClient.connected() && millis() - t0 < 5000) delay(10);
+  String status = ntripClient.readStringUntil('\n');
+  status.trim();
+  bool ok = status.startsWith("ICY 200") || (status.startsWith("HTTP/1.") && status.indexOf(" 200") > 0);
+  if (!ok) {
+    if (status.startsWith("SOURCETABLE")) {
+      Serial.println("[NTRIP] Point de montage \"" NTRIP_MOUNTPOINT "\" inconnu du serveur — mettre le nom "
+                     "d'une base proche (voir map.centipede.fr) dans NTRIP_MOUNTPOINT (config.h)");
+    } else {
+      Serial.println("[NTRIP] Refusé par le serveur : " + (status.length() ? status : String("(pas de réponse)")));
+    }
+    ntripClient.stop();
+    ntripRetryDelay = NTRIP_RETRY_AFTER_REFUSAL_MS;
+    return false;
   }
-  ntripConnected = true;
-  Serial.println("[NTRIP] Connecté — corrections RTK actives");
+  if (status.startsWith("HTTP/")) {  // en-têtes HTTP à sauter jusqu'à la ligne vide
+    for (int i = 0; i < 30; i++) {
+      String h = ntripClient.readStringUntil('\n');
+      if (h == "\r" || h.length() == 0) break;
+    }
+  }
+  ntripConnected     = true;
+  ntripLastDataMs    = millis();
+  ntripLastGgaMs     = millis();
+  ntripLastLogMs     = millis();
+  ntripBytesSinceLog = 0;
+  sendNtripGGA();
+  Serial.println("[NTRIP] Connecté (" + status + ") — en attente des corrections");
   return true;
 }
 
 void handleNTRIP() {
+  unsigned long now = millis();
   if (!ntripConnected || !ntripClient.connected()) {
+    if (ntripConnected) {
+      Serial.println("[NTRIP] Connexion perdue");
+      ntripClient.stop();
+    }
     ntripConnected = false;
-    unsigned long now = millis();
-    if (now - ntripLastTry > NTRIP_RECONNECT_MS) {
+    if (now - ntripLastTry > ntripRetryDelay) {
       ntripLastTry = now;
       connectNTRIP();
     }
     return;
   }
-  // Transférer les données RTCM reçues vers le ZED-F9P via I2C — uniquement si le GPS a été
-  // détecté au démarrage : sans lui, gps.pushRawData() tente quand même d'écrire sur le bus
-  // I2C vers une puce absente, ce qui peut bloquer longuement loop() (donc aussi le polling
-  // des commandes et l'envoi de télémétrie) en attendant un ACK qui ne vient jamais. On vide
-  // quand même le buffer du socket NTRIP pour qu'il ne se bouche pas.
-  while (ntripClient.available()) {
-    uint8_t b = ntripClient.read();
-    if (gpsDetected) gps.pushRawData(&b, 1);
+
+  // Transfert des corrections RTCM vers le ZED-F9P PAR PAQUETS, plafonné à chaque tour de boucle.
+  // Avant : octet par octet, tant qu'il restait des données — le récepteur u-blox ignore les
+  // écritures I2C d'un seul octet, et ce transfert lent ne rattrapait jamais le débit du
+  // serveur : loop() restait bloquée ici (ni télémétrie, ni écran) jusqu'au plantage.
+  // Sans GPS détecté, on vide quand même le socket pour qu'il ne se bouche pas.
+  uint8_t buf[NTRIP_CHUNK];
+  size_t moved = 0;
+  while (moved < NTRIP_MAX_PER_LOOP) {
+    int avail = ntripClient.available();
+    if (avail <= 0) break;
+    int n = ntripClient.read(buf, min(avail, NTRIP_CHUNK));
+    if (n <= 0) break;
+    if (gpsDetected) gps.pushRawData(buf, n);
+    moved += n;
   }
+  if (moved) {
+    ntripLastDataMs = now;
+    ntripBytesSinceLog += moved;
+  } else if (fixType >= 2 && now - ntripLastDataMs > NTRIP_SILENCE_MS) {
+    // Seulement avec une position : un point de montage « base la plus proche » n'envoie rien
+    // tant qu'il n'a pas reçu de GGA, ce qui est normal sans fix (en intérieur par exemple).
+    Serial.println("[NTRIP] Plus aucune correction reçue depuis 30 s — reconnexion");
+    ntripClient.stop();
+    ntripConnected = false;
+    return;
+  }
+
+  if (now - ntripLastGgaMs >= NTRIP_GGA_INTERVAL_MS) {
+    ntripLastGgaMs = now;
+    sendNtripGGA();
+  }
+  if (now - ntripLastLogMs >= 30000) {
+    ntripLastLogMs = now;
+    Serial.println("[NTRIP] " + String(ntripBytesSinceLog) + " octets de corrections reçus en 30 s");
+    ntripBytesSinceLog = 0;
+  }
+}
+
+bool ntripReceiving() {
+  return ntripConnected && (millis() - ntripLastDataMs) < 15000;
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -520,54 +609,6 @@ bool waterLevelAgeBelow(unsigned long maxAgeMs) {
   return waterLevelEverValid && (millis() - lastWaterLevelMs) <= maxAgeMs;
 }
 bool waterLevelFresh() { return waterLevelAgeBelow(WATER_LEVEL_STALE_MS); }
-
-// ─────────────────────────────────────────────────────────────────────
-// GÉOLOCALISATION WIFI DE SECOURS (Mozilla Location Service) — uniquement tant que le GPS
-// n'a pas de vrai fix, pour donner une position RÉELLE (pas celle de l'étang, pas une valeur
-// codée en dur) même sans récepteur GPS branché. Précision de l'ordre de la centaine de
-// mètres en zone bien cartographiée, pouvant échouer en zone rurale isolée — toujours
-// transmise à l'app comme "approximative" (voir fixLabel dans sendTelemetry()), jamais
-// confondue avec un vrai fix RTK.
-// ─────────────────────────────────────────────────────────────────────
-void wifiGeolocate() {
-  int n = WiFi.scanNetworks();
-  if (n <= 0) { WiFi.scanDelete(); return; }
-
-  String body = "{\"wifiAccessPoints\":[";
-  int used = 0;
-  for (int i = 0; i < n && used < 10; i++) {
-    if (used > 0) body += ",";
-    body += "{\"macAddress\":\"" + WiFi.BSSIDstr(i) + "\",\"signalStrength\":" + String(WiFi.RSSI(i)) + "}";
-    used++;
-  }
-  body += "]}";
-  WiFi.scanDelete();
-  if (used == 0) return;
-
-  WiFiClientSecure client;
-  client.setInsecure();
-  client.setTimeout(15000);
-  HTTPClient https;
-  https.begin(client, "https://location.services.mozilla.com/v1/geolocate?key=" MLS_API_KEY);
-  https.setTimeout(15000);
-  https.addHeader("Content-Type", "application/json");
-  int code = https.POST(body);
-  if (code == 200) {
-    String resp = https.getString();
-    DynamicJsonDocument doc(1024);
-    if (deserializeJson(doc, resp) == DeserializationError::Ok && doc.containsKey("location")) {
-      fallbackLat      = doc["location"]["lat"];
-      fallbackLng      = doc["location"]["lng"];
-      fallbackAccuracy = doc["accuracy"] | 0.0f;
-      fallbackValid    = true;
-      Serial.println("[WIFI-GEOLOC] " + String(fallbackLat, 6) + ", " + String(fallbackLng, 6)
-                    + " (±" + String(fallbackAccuracy, 0) + "m)");
-    }
-  } else {
-    Serial.println("[WIFI-GEOLOC] échec → code " + String(code));
-  }
-  https.end();
-}
 
 // ─────────────────────────────────────────────────────────────────────
 // FIREBASE FIRESTORE REST
@@ -693,7 +734,10 @@ void oledUpdate() {
 }
 
 // Helpers format Firestore
-String fsD(float v)        { return "{\"doubleValue\":"  + String(v, 6) + "}"; }
+// double + 8 décimales pour lat/lng : en float à 6 décimales, une coordonnée GPS perdait toute
+// précision au-delà de ~0,4 m, ce qui annulait la précision centimétrique du RTK côté app.
+String fsDp(double v, int decimals) { return "{\"doubleValue\":" + String(v, decimals) + "}"; }
+String fsD(double v)       { return fsDp(v, 6); }
 String fsI(int v)          { return "{\"integerValue\":" + String(v) + "}"; }
 String fsS(const String& s){ return "{\"stringValue\":\"" + s + "\"}"; }
 String fsB(bool b)         { return String("{\"booleanValue\":") + (b?"true":"false") + "}"; }
@@ -1062,22 +1106,22 @@ void sendTelemetry() {
     default:               bathyStateStr = "idle";       break;
   }
 
-  // Fix type lisible — en l'absence de vrai fix GPS, on retombe sur la position de secours
-  // géolocalisée par WiFi si on en a une (voir wifiGeolocate()), clairement marquée comme
-  // approximative pour ne jamais être confondue avec un vrai fix RTK/GPS.
+  // Fix type lisible
   String fixStr = "Pas de fix";
   if (carrierType == 2)    fixStr = "RTK Fixé";
   else if (carrierType == 1) fixStr = "RTK Flottant";
   else if (fixType >= 3)   fixStr = "GPS 3D";
-  else if (fallbackValid)  fixStr = "Position approx. (WiFi)";
 
-  double  reportLat = gpsValid ? gpsLat : (fallbackValid ? fallbackLat : 0.0);
-  double  reportLng = gpsValid ? gpsLng : (fallbackValid ? fallbackLng : 0.0);
-  float   reportAcc = gpsValid ? gpsAccuracy : (fallbackValid ? fallbackAccuracy : 0.0f);
+  // Position envoyée dès qu'il y a un fix, même sans étang alloué (gpsValid exige en plus
+  // l'origine d'un étang, nécessaire seulement pour la navigation en coordonnées locales).
+  bool    hasFix    = fixType >= 3;
+  double  reportLat = hasFix ? gpsLat : 0.0;
+  double  reportLng = hasFix ? gpsLng : 0.0;
+  float   reportAcc = hasFix ? gpsAccuracy : 0.0f;
 
   String body = "{\"fields\":{"
-    "\"lat\":"           + fsD(reportLat)    + ","
-    "\"lng\":"           + fsD(reportLng)    + ","
+    "\"lat\":"           + fsDp(reportLat, 8) + ","
+    "\"lng\":"           + fsDp(reportLng, 8) + ","
     "\"x\":"             + fsD(currentPos.x) + ","
     "\"y\":"             + fsD(currentPos.y) + ","
     "\"fixType\":"       + fsI(fixType)      + ","
@@ -1108,6 +1152,7 @@ void sendTelemetry() {
     "\"bathyHasAlt\":"      + fsB(bathyHasAlt)           + ","
     "\"bathyBottomAlt\":"   + fsD(bathyBottomAlt)        + ","
     // Niveau d'eau par altitude RTK (voir updateWaterLevel) et correction appliquée à la pompe
+    "\"ntripOk\":"          + fsB(ntripReceiving())      + ","
     "\"gpsAlt\":"           + fsD(gpsAltMSL)             + ","
     "\"gpsVAcc\":"          + fsD(gpsVAcc)               + ","
     "\"waterLevelOk\":"     + fsB(waterLevelFresh())     + ","
@@ -1453,14 +1498,6 @@ void loop() {
   // Lecture position GPS + cap boussole
   readGPS();
   readCompass();
-
-  // Position de secours par WiFi tant qu'il n'y a pas de vrai fix GPS (voir wifiGeolocate()) —
-  // seulement toutes les 60s : un scan WiFi coûte quelques secondes et peut perturber
-  // brièvement la liaison avec le point d'accès.
-  if (!gpsValid && WiFi.status() == WL_CONNECTED && now - lastWifiGeolocate >= WIFI_GEOLOCATE_INTERVAL_MS) {
-    lastWifiGeolocate = now;
-    wifiGeolocate();
-  }
 
   // Boucle robot
   if (robotState != STATE_IDLE && robotState != STATE_PAUSED && robotState != STATE_DONE) {
