@@ -1199,14 +1199,16 @@ function updateRobotPresenceUI() {
   _updateRobotRealGhostMarker(fresh, t);
 }
 
-// Montre la position GPS réelle du robot sur la carte même en mode Simulation (en mode Robot
-// réel, le marqueur robot habituel — _rebuildDynamicLayersDash — montre déjà cette position,
-// pas besoin de doublon).
+// Position GPS réelle du robot, toujours visible sur la carte dès qu'il a un fix : en simulation,
+// avant toute allocation (robot pas encore rattaché à un étang), ou quand un autre étang est
+// ouvert. Seule exception : en mode Robot réel sur l'étang où il travaille, le marqueur robot
+// habituel (_rebuildDynamicLayersDash) est déjà à cette position — pas de doublon.
 let _robotRealGhostMarker = null;
 function _updateRobotRealGhostMarker(fresh, t) {
   if (typeof _leafletMapDash === 'undefined' || !_leafletMapDash) return;
-  const show = state.robotMode !== 'real' && fresh && t && state.pond && t.pondId === state.pond.id
-    && Number.isFinite(t.lat) && Number.isFinite(t.lng) && (t.lat || t.lng);
+  const hasFix = fresh && t && Number.isFinite(t.lat) && Number.isFinite(t.lng) && (t.lat || t.lng);
+  const shownByMainMarker = state.robotMode === 'real' && state.pond && t?.pondId === state.pond.id;
+  const show = hasFix && !shownByMainMarker;
   if (_robotRealGhostMarker) { try { _leafletMapDash.removeLayer(_robotRealGhostMarker); } catch {} _robotRealGhostMarker = null; }
   if (!show) return;
   const icon = L.divIcon({
@@ -1315,10 +1317,19 @@ function subscribeRobotTelemetry(pondId) {
       // dans cet onglet — on ignore alors sa télémétrie pour ne pas mélanger les données.
       if (t.pondId && t.pondId !== pondId) return;
 
-      // Position robot depuis GPS réel — un fix invalide (pas de RTK, cold start sur un nouvel
-      // étang) ne doit jamais remplacer la dernière position connue par du NaN (voir finiteOr).
-      state.robot.x         = finiteOr(t.x, state.robot.x);
-      state.robot.y         = finiteOr(t.y, state.robot.y);
+      // Position recalculée ici depuis lat/lng (même formule que le firmware) plutôt que les x/y
+      // envoyés par le robot : ceux-ci restent à 0 tant que le robot n'a pas reçu l'origine de
+      // l'étang (après un redémarrage, avant toute commande), et le marqueur restait bloqué au
+      // coin de l'étang. Sans fix, repli sur x/y — jamais de NaN (voir finiteOr).
+      const hasFix = Number.isFinite(t.lat) && Number.isFinite(t.lng) && (t.lat || t.lng);
+      if (hasFix && isValidOrigin(state.pond?.origin)) {
+        const m = latLngToMeters(t.lat, t.lng, state.pond.origin.lat, state.pond.origin.lng);
+        state.robot.x = m.x;
+        state.robot.y = m.y;
+      } else {
+        state.robot.x = finiteOr(t.x, state.robot.x);
+        state.robot.y = finiteOr(t.y, state.robot.y);
+      }
       state.robot.state     = t.robotState ?? 'stopped';
       state.robot.pumpState = t.pumpState  ?? 'idle';
       state.robot.pumpDepth = t.pumpDepth  ?? 0;
@@ -1768,7 +1779,7 @@ function formatEnergyCost(wh, tariff) {
 // ============================================================
 const state = {
   activeTab:  'dashboard',
-  robotMode:  'simulation',   // 'simulation' | 'real'
+  robotMode:  'real',         // 'simulation' | 'real' — réel par défaut, la simulation se choisit
   // Liste des robots physiques possédés (voir aquabot_robots) — un seul pour l'instant, mais
   // l'architecture (ROBOT_ID dynamique par étang via getActiveRobotId()) supporte déjà d'en
   // ajouter d'autres sans changement de firmware (chaque robot a juste son propre ROBOT_ID
@@ -9982,6 +9993,9 @@ function init() {
 
   resizeSectionCanvas();
   renderSectionCanvas();
+
+  // Aligne boutons et libellés sur le mode par défaut (Robot réel).
+  setRobotMode(state.robotMode);
 
   // Save on unload
   window.addEventListener('beforeunload', saveWork);

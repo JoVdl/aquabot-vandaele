@@ -12,7 +12,7 @@
       document.documentElement.setAttribute('data-theme', theme);
     })();
   </script>
-  <link rel="stylesheet" href="css/style.css?v=161">
+  <link rel="stylesheet" href="css/style.css?v=162">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
   <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" crossorigin=""/>
 </head>
@@ -33,7 +33,7 @@
         <span class="logo-title">AquaBot <span class="logo-company">Vandaele</span></span>
         <!-- Numéro de version — à incrémenter de 1 à chaque push vers main (voir CLAUDE.md),
              pour que l'utilisateur voie en un coup d'œil si son appareil a la dernière version. -->
-        <span class="logo-version" id="appVersion">v161</span>
+        <span class="logo-version" id="appVersion">v162</span>
       </div>
     </div>
     <div class="header-status">
@@ -44,7 +44,7 @@
       <div id="cloudStatus" class="cloud-status cloud-offline" title="Mode local"></div>
       <div class="led-wrap">
         <div id="ledIndicator" class="led led-blue"></div>
-        <span id="ledLabel" class="led-label">Simulation</span>
+        <span id="ledLabel" class="led-label">Robot réel</span>
       </div>
       <button id="themeToggle" class="theme-toggle-btn" onclick="toggleTheme()" title="Changer de thème" aria-label="Changer de thème">
         <span id="themeIcon">🌙</span>
@@ -244,8 +244,8 @@
 
               <div class="rail-label">Mode</div>
               <div class="hero-mode-toggle">
-                <button id="modeSimBtn"  class="mode-toggle-btn active" onclick="setRobotMode('simulation')">⚙ Simulation</button>
-                <button id="modeRealBtn" class="mode-toggle-btn"        onclick="setRobotMode('real')">📡 Robot réel</button>
+                <button id="modeSimBtn"  class="mode-toggle-btn"        onclick="setRobotMode('simulation')">⚙ Simulation</button>
+                <button id="modeRealBtn" class="mode-toggle-btn active" onclick="setRobotMode('real')">📡 Robot réel</button>
               </div>
               <select id="selRobotPicker" class="robot-picker-select" style="display:none" title="Choisir quel robot allouer"></select>
               <button class="btn btn-secondary btn-sm" id="btnAssignRobot" onclick="assignRobotToPond()"
@@ -1139,6 +1139,6 @@
     window.db = firebase.firestore();
   } catch(e) { console.warn("Firebase init failed:", e.message); }
 </script>
-<script src="js/app.js?v=161"></script>
+<script src="js/app.js?v=162"></script>
 </body>
 </html>
