@@ -70,6 +70,8 @@ unsigned long ntripLastDataMs = 0;
 unsigned long ntripLastGgaMs  = 0;
 unsigned long ntripLastLogMs  = 0;
 uint32_t      ntripBytesSinceLog = 0;
+String        ntripMount      = "";   // point de montage utilisé (choisi automatiquement en mode AUTO)
+bool          ntripWaitFixLogged = false;
 
 // ── Structure 2D ─────────────────────────────────────────────────────
 struct Vec2 { float x, y; };
@@ -372,6 +374,12 @@ void compassSetup() {
 }
 
 void readCompass() {
+  // Sans boussole détectée au démarrage, la bibliothèque n'est pas initialisée : la lire quand
+  // même provoquait un plantage (LoadProhibited) dès le premier tour de boucle.
+  if (!compassReady) {
+    if (gpsValid && gpsSpeed > COMPASS_GPS_SPEED_MIN) currentHeading = gpsHeading;
+    return;
+  }
   sensors_event_t event;
   compass.getEvent(&event);
   float heading = atan2f(event.magnetic.y, event.magnetic.x) * 180.0f / PI + COMPASS_DECLINATION;
@@ -458,14 +466,81 @@ void sendNtripGGA() {
   ntripClient.print(line);
 }
 
+// Mode automatique : NTRIP_MOUNTPOINT vaut "AUTO" ("NEAREST" accepté aussi, ancien réglage).
+bool ntripAutoMount() {
+  return strcmp(NTRIP_MOUNTPOINT, "AUTO") == 0 || strcmp(NTRIP_MOUNTPOINT, "NEAREST") == 0;
+}
+
+// Choisit la base la plus proche du robot dans la liste publiée par le serveur (sourcetable :
+// une ligne "STR;point_de_montage;...;latitude;longitude;..." par base, champs 1, 9 et 10).
+// Lue ligne par ligne au fil de la réception, sans la garder en mémoire (des dizaines de Ko).
+#define NTRIP_MAX_BASE_KM 35.0   // au-delà, le RTK centimétrique n'est plus garanti
+bool findNearestMountpoint() {
+  Serial.println("[NTRIP] Recherche de la base la plus proche...");
+  WiFiClient c;
+  if (!c.connect(NTRIP_HOST, NTRIP_PORT, 5000)) {
+    Serial.println("[NTRIP] Echec connexion (liste des bases)");
+    return false;
+  }
+  c.print("GET / HTTP/1.0\r\nUser-Agent: NTRIP AquaBot/1.0\r\nAuthorization: Basic " NTRIP_AUTH_B64 "\r\n\r\n");
+  String best = "";
+  double bestKm2 = 1e12;
+  int count = 0;
+  double cosLat = cos(gpsLat * M_PI / 180.0);
+  unsigned long t0 = millis();
+  while ((c.connected() || c.available()) && millis() - t0 < 20000) {
+    if (!c.available()) { delay(5); continue; }
+    String line = c.readStringUntil('\n');
+    if (line.startsWith("ENDSOURCETABLE")) break;
+    if (!line.startsWith("STR;")) continue;
+    String mount;
+    double lat = 0, lon = 0;
+    int field = 0, start = 0, len = line.length();
+    for (int i = 0; i <= len; i++) {
+      if (i < len && line[i] != ';') continue;
+      if (field == 1)       mount = line.substring(start, i);
+      else if (field == 9)  lat   = line.substring(start, i).toDouble();
+      else if (field == 10) { lon = line.substring(start, i).toDouble(); break; }
+      field++;
+      start = i + 1;
+    }
+    if (!mount.length() || (lat == 0 && lon == 0)) continue;
+    count++;
+    double dy = (lat - gpsLat) * 111.32, dx = (lon - gpsLng) * 111.32 * cosLat;
+    double km2 = dx * dx + dy * dy;
+    if (km2 < bestKm2) { bestKm2 = km2; best = mount; }
+  }
+  c.stop();
+  if (!best.length()) {
+    Serial.println("[NTRIP] Aucune base trouvée dans la liste du serveur");
+    return false;
+  }
+  double km = sqrt(bestKm2);
+  ntripMount = best;
+  Serial.println("[NTRIP] Base la plus proche : " + best + " à " + String(km, 1) + " km (" + String(count) + " bases)"
+                 + (km > NTRIP_MAX_BASE_KM ? " — trop loin pour une précision centimétrique garantie" : ""));
+  return true;
+}
+
 bool connectNTRIP() {
-  Serial.println("[NTRIP] Connexion à " NTRIP_HOST "...");
   ntripRetryDelay = NTRIP_RECONNECT_MS;
+  if (ntripAutoMount() && !ntripMount.length()) {
+    // Il faut une position pour savoir quelle base est la plus proche.
+    if (fixType < 3) {
+      if (!ntripWaitFixLogged) Serial.println("[NTRIP] En attente d'une position GPS pour choisir la base la plus proche");
+      ntripWaitFixLogged = true;
+      return false;
+    }
+    if (!findNearestMountpoint()) { ntripRetryDelay = NTRIP_RETRY_AFTER_REFUSAL_MS; return false; }
+  }
+  if (!ntripAutoMount()) ntripMount = NTRIP_MOUNTPOINT;
+
+  Serial.println("[NTRIP] Connexion à " NTRIP_HOST " (base " + ntripMount + ")...");
   if (!ntripClient.connect(NTRIP_HOST, NTRIP_PORT, 5000)) {
     Serial.println("[NTRIP] Echec connexion");
     return false;
   }
-  String req = "GET /" + String(NTRIP_MOUNTPOINT) + " HTTP/1.0\r\n"
+  String req = "GET /" + ntripMount + " HTTP/1.0\r\n"
                "User-Agent: NTRIP AquaBot/1.0\r\n"
                "Authorization: Basic " NTRIP_AUTH_B64 "\r\n"
                "\r\n";
@@ -482,13 +557,15 @@ bool connectNTRIP() {
   bool ok = status.startsWith("ICY 200") || (status.startsWith("HTTP/1.") && status.indexOf(" 200") > 0);
   if (!ok) {
     if (status.startsWith("SOURCETABLE")) {
-      Serial.println("[NTRIP] Point de montage \"" NTRIP_MOUNTPOINT "\" inconnu du serveur — mettre le nom "
-                     "d'une base proche (voir map.centipede.fr) dans NTRIP_MOUNTPOINT (config.h)");
+      Serial.println("[NTRIP] Base \"" + ntripMount + "\" inconnue du serveur"
+                     + String(ntripAutoMount() ? " — nouvelle recherche au prochain essai"
+                                               : " — vérifier NTRIP_MOUNTPOINT (config.h), ou mettre \"AUTO\""));
     } else {
       Serial.println("[NTRIP] Refusé par le serveur : " + (status.length() ? status : String("(pas de réponse)")));
     }
     ntripClient.stop();
     ntripRetryDelay = NTRIP_RETRY_AFTER_REFUSAL_MS;
+    if (ntripAutoMount()) ntripMount = "";  // base peut-être retirée du réseau : en rechoisir une
     return false;
   }
   if (status.startsWith("HTTP/")) {  // en-têtes HTTP à sauter jusqu'à la ligne vide
@@ -1153,6 +1230,7 @@ void sendTelemetry() {
     "\"bathyBottomAlt\":"   + fsD(bathyBottomAlt)        + ","
     // Niveau d'eau par altitude RTK (voir updateWaterLevel) et correction appliquée à la pompe
     "\"ntripOk\":"          + fsB(ntripReceiving())      + ","
+    "\"ntripBase\":"        + fsS(ntripMount)            + ","
     "\"gpsAlt\":"           + fsD(gpsAltMSL)             + ","
     "\"gpsVAcc\":"          + fsD(gpsVAcc)               + ","
     "\"waterLevelOk\":"     + fsB(waterLevelFresh())     + ","

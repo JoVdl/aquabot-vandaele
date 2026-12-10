@@ -17,11 +17,10 @@
 // ── NTRIP Centipède (corrections RTK via internet) ────────────────────
 #define NTRIP_HOST        "caster.centipede.fr"
 #define NTRIP_PORT        2101
-// Point de montage = base de référence. "NEAREST" demande au serveur la base la plus proche
-// (le robot lui envoie sa position, trame GGA, voir sendNtripGGA()). Si le serveur ne le
-// reconnaît pas, le moniteur série l'indique au démarrage : mettre alors ici le nom d'une
-// base proche relevé sur map.centipede.fr.
-#define NTRIP_MOUNTPOINT  "NEAREST"
+// Point de montage = base de référence. "AUTO" : le robot choisit lui-même la base Centipède la
+// plus proche dès qu'il a une position GPS (voir findNearestMountpoint()) — pratique puisque les
+// étangs changent. Sinon, mettre le nom précis d'une base (relevé sur map.centipede.fr).
+#define NTRIP_MOUNTPOINT  "AUTO"
 #define NTRIP_USER        "centipede"
 #define NTRIP_PASS        "centipede"
 // Base64("centipede:centipede") — ne pas modifier
