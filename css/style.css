@@ -1,55 +1,41 @@
 /* ============================================================
    AQUABOT VANDAELE 2026 — DESIGN SYSTEM
    ============================================================ */
+/* Thème unique, clair et lisible en extérieur, aux couleurs de curagevandaele.fr (gamme de verts
+   sauge #1F3129 → #E9EFEB, vert principal #4E7D68). Plus de mode sombre/clair. */
 :root {
-  --bg-app:       #0a0f1e;
-  --bg-card:      #111827;
-  --bg-card-2:    #1a2235;
-  --bg-input:     #0d1424;
-  --border:       rgba(255,255,255,0.07);
-  --border-focus: #0ea5e9;
-  --accent:       #0ea5e9;
-  --accent-dark:  #0284c7;
-  --accent-glow:  rgba(14,165,233,0.2);
-  --success:      #10b981;
-  --warning:      #f59e0b;
-  --danger:       #ef4444;
-  --text-1:       #f1f5f9;
-  --text-2:       #94a3b8;
-  --text-3:       #475569;
-  --led-blue:     #38bdf8;
-  --led-green:    #34d399;
-  --led-red:      #f87171;
-  --led-yellow:   #fbbf24;
+  --brand-900:    #1F3129;
+  --brand-800:    #2F4A3F;
+  --brand-700:    #3A5B4D;
+  --brand-500:    #4E7D68;
+  --brand-400:    #8DBBA5;
+  --brand-100:    #E9EFEB;
+  --brand-50:     #F3F7F5;
+
+  --bg-app:       #E6EDE9;
+  --bg-card:      #FFFFFF;
+  --bg-card-2:    var(--brand-50);
+  --bg-input:     #FAFCFB;
+  --border:       rgba(31,49,41,0.13);
+  --border-focus: var(--brand-500);
+  --accent:       var(--brand-500);
+  --accent-dark:  var(--brand-800);
+  --accent-glow:  rgba(78,125,104,0.15);
+  --success:      #15803D;
+  --warning:      #B45309;
+  --danger:       #DC2626;
+  --text-1:       var(--brand-900);
+  --text-2:       #4A5D54;
+  --text-3:       #677A71;
+  --led-blue:     #0284C7;
+  --led-green:    #16A34A;
+  --led-red:      #DC2626;
+  --led-yellow:   #D97706;
   --radius-sm:    6px;
   --radius:       10px;
   --radius-lg:    14px;
-  --shadow-card:  0 4px 24px rgba(0,0,0,0.35);
+  --shadow-card:  0 2px 14px rgba(31,49,41,0.10);
   --ease:         cubic-bezier(0.25, 0.1, 0.25, 1);
-}
-
-/* ---- LIGHT THEME ---- */
-:root[data-theme="light"] {
-  --bg-app:       #eef1f6;
-  --bg-card:      #ffffff;
-  --bg-card-2:    #f2f4f8;
-  --bg-input:     #f8fafc;
-  --border:       rgba(15,23,42,0.10);
-  --border-focus: #0284c7;
-  --accent:       #0284c7;
-  --accent-dark:  #075985;
-  --accent-glow:  rgba(2,132,199,0.12);
-  --success:      #059669;
-  --warning:      #d97706;
-  --danger:       #dc2626;
-  --text-1:       #0f172a;
-  --text-2:       #475569;
-  --text-3:       #94a3b8;
-  --led-blue:     #0284c7;
-  --led-green:    #059669;
-  --led-red:      #dc2626;
-  --led-yellow:   #d97706;
-  --shadow-card:  0 2px 14px rgba(15,23,42,0.08);
 }
 
 /* ---- RESET ---- */
@@ -91,7 +77,7 @@ svg { display: block; }
 .logo-svg { width: 32px; height: 31px; }
 .logo-text { display: flex; flex-direction: column; line-height: 1.2; }
 .logo-title { font-size: 14px; font-weight: 800; color: var(--text-1); letter-spacing: -0.3px; }
-.logo-company { color: #22c55e; }
+.logo-company { color: var(--brand-500); }
 .logo-version { font-size: 9px; color: var(--text-3); font-weight: 400; }
 
 .header-status { flex: 1; display: flex; flex-direction: column; align-items: center; min-width: 0; }
@@ -113,13 +99,6 @@ svg { display: block; }
 .cloud-error      { background: var(--danger);  animation: ledBlink 0.5s ease-in-out infinite; }
 
 /* Theme toggle */
-.theme-toggle-btn {
-  width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0;
-  background: var(--bg-card-2); border: 1px solid var(--border);
-  display: flex; align-items: center; justify-content: center;
-  font-size: 14px; line-height: 1; cursor: pointer; transition: border-color 0.15s;
-}
-.theme-toggle-btn:hover { border-color: var(--accent); }
 
 /* ---- MODE TOGGLE (Simulation / Robot réel) ---- */
 .mode-toggle-row {
@@ -212,7 +191,7 @@ svg { display: block; }
 .rp-muted { color: var(--text-3); font-weight: 400; }
 .rp-warn { color: var(--danger); font-weight: 700; }
 .rp-coord { font-weight: 500; color: var(--text-2); }
-.rp-sensor { display: inline-block; font-size: 9.5px; padding: 0 6px; border-radius: 999px; margin: 0 3px 2px 0; }
+.rp-sensor { display: inline-block; white-space: nowrap; font-size: 9.5px; padding: 0 6px; border-radius: 999px; margin: 0 3px 2px 0; }
 .rp-sensor.ok { color: var(--success); background: color-mix(in srgb, var(--success) 15%, transparent); }
 .rp-sensor.ko { color: var(--danger);  background: color-mix(in srgb, var(--danger) 13%, transparent); }
 .rp-sensor.ok::before { content: '✓ '; }
@@ -224,6 +203,16 @@ svg { display: block; }
 .wifi-bars i:nth-child(3) { height: 7px; }
 .wifi-bars i:nth-child(4) { height: 9px; }
 .wifi-bars i.on { background: var(--success); }
+
+/* Panneau étroit (téléphone) : libellé au-dessus de la valeur plutôt qu'à côté, bloc GPS compacté */
+@container (max-width: 225px) {
+  .rp-row { grid-template-columns: 1fr; gap: 1px; padding: 5px 0; }
+  .rp-lbl { font-size: 8.5px; text-transform: uppercase; letter-spacing: 0.05em; }
+  .rp-val { font-size: 11px; }
+  .gps-status-head { flex-wrap: wrap; row-gap: 3px; }
+  .gps-step { font-size: 7.5px; }
+  .gps-history-legend span:nth-child(2) { display: none; }
+}
 
 /* Marqueur de position réelle du robot sur la carte, visible même en mode Simulation */
 .robot-ghost-marker {
@@ -355,7 +344,7 @@ svg { display: block; }
 .btn-secondary { background: var(--bg-card-2); color: var(--text-1); border-color: var(--border); font-weight: 600; }
 .btn-secondary:hover { border-color: var(--text-3); }
 .btn-accent { background: var(--accent-glow); color: var(--accent); border-color: var(--accent); }
-.btn-accent:hover { background: rgba(14,165,233,.35); }
+.btn-accent:hover { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 .btn-ghost { background: transparent; color: var(--text-2); border-color: transparent; }
 .btn-ghost:hover { color: var(--text-1); background: var(--bg-card-2); }
 .btn-sm { padding: 5px 9px; font-size: 11px; }
@@ -500,7 +489,7 @@ svg { display: block; }
   overflow: hidden;
 }
 /* Même carte que Coupe verticale, côté opposé (gauche) */
-.robot-status-widget { left: 10px; right: auto; width: 210px; }
+.robot-status-widget { left: 10px; right: auto; width: 230px; container-type: inline-size; }
 .robot-status-widget .robot-presence { margin-top: 0; }
 .robot-status-widget .robot-presence-details { padding-left: 0; }
 .section-widget-header {
@@ -692,16 +681,20 @@ svg { display: block; }
 .canvas-wrap {
   flex: 1; position: relative; overflow: hidden;
   background: #070c18;
-  background-image: radial-gradient(circle at 20% 30%, rgba(14,165,233,0.03) 0%, transparent 50%);
+  background-image: radial-gradient(circle at 20% 30%, rgba(78,125,104,0.06) 0%, transparent 50%);
 }
 #dashPondCanvas, #pondCanvas {
   position: absolute; top: 0; left: 0;
   cursor: crosshair; touch-action: none;
 }
+/* Carte posée au centre de la carte satellite : du texte foncé directement sur l'imagerie
+   n'était pas lisible avec le thème clair. */
 .canvas-empty-state {
-  position: absolute; inset: 0; z-index: 5;
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 5;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 10px; color: var(--text-2);
+  background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card); padding: 20px 24px; width: max-content; max-width: calc(100% - 32px);
 }
 .empty-icon svg { width: 60px; height: 60px; }
 .empty-title { font-size: 16px; font-weight: 600; color: var(--text-1); }
@@ -986,7 +979,7 @@ svg { display: block; }
   transition: border-color 0.15s; cursor: pointer;
 }
 .pond-card:hover { border-color: var(--accent); }
-.pond-card.active-pond { border-color: var(--accent); background: rgba(14,165,233,0.05); }
+.pond-card.active-pond { border-color: var(--accent); background: var(--accent-glow); }
 
 .pond-thumb {
   width: 72px; height: 54px; flex-shrink: 0;
@@ -1321,7 +1314,7 @@ svg { display: block; }
 .leaflet-container { background: #0a1a2e !important; font-family: inherit !important; }
 .leaflet-control-zoom a { background: var(--bg-card) !important; color: var(--text-1) !important; border-color: var(--border) !important; }
 .leaflet-control-zoom a:hover { background: var(--bg-card-2) !important; color: var(--accent) !important; }
-.leaflet-control-attribution { background: rgba(10,15,30,0.7) !important; color: var(--text-3) !important; font-size: 9px !important; }
+.leaflet-control-attribution { background: rgba(255,255,255,0.8) !important; color: var(--text-2) !important; font-size: 9px !important; }
 
 /* Satellite / Schema toggle */
 .view-toggle-group { background: var(--bg-card-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 2px; display: flex; flex-wrap: wrap; gap: 2px; }
@@ -1330,7 +1323,7 @@ svg { display: block; }
   border-radius: 4px; font-size: 11px; font-weight: 600;
   color: var(--text-2); cursor: pointer; transition: all 0.15s; white-space: nowrap;
 }
-.view-toggle-btn.active { background: var(--accent); color: #fff; box-shadow: 0 1px 4px rgba(14,165,233,0.4); }
+.view-toggle-btn.active { background: var(--accent); color: #fff; box-shadow: 0 1px 4px var(--accent-glow); }
 .view-toggle-btn:hover:not(.active) { color: var(--text-1); background: var(--border); }
 
 /* Map style selector */
@@ -1387,8 +1380,8 @@ svg { display: block; }
   font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;
   margin-bottom: 5px;
 }
-.pond-status-new      { background: rgba(148,163,184,0.12); color: var(--text-2); border: 1px solid var(--border); }
-.pond-status-progress { background: rgba(14,165,233,0.15);  color: var(--accent);  border: 1px solid var(--accent); }
+.pond-status-new      { background: var(--bg-card-2); color: var(--text-2); border: 1px solid var(--border); }
+.pond-status-progress { background: var(--accent-glow);  color: var(--accent);  border: 1px solid var(--accent); }
 .pond-status-done     { background: rgba(16,185,129,0.15);  color: var(--success); border: 1px solid var(--success); }
 .pond-gps-badge {
   display: inline-flex; align-items: center; gap: 3px;
@@ -1429,6 +1422,9 @@ svg { display: block; }
   .strip-popover-anchor { position: static; }
   .popover { right: 14px; left: 14px; width: auto; }
   .section-widget { width: 148px; }
+  /* Le panneau Robot prend toute la place laissée par Coupe verticale (148px + marges), au lieu
+     des 148px communs qui l'écrasaient. */
+  .robot-status-widget { width: calc(100% - 178px); min-width: 170px; max-width: 260px; }
   .mini-motor-lbl { font-size: 7px; }
   .mini-heading-compass { width: 22px; height: 22px; }
 

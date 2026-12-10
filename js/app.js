@@ -2230,21 +2230,6 @@ function formatVolumePair(pumped, total) {
 
 function setText(id, val) { const e = document.getElementById(id); if (e) e.textContent = val; }
 
-// ============================================================
-// THEME (clair/sombre)
-// ============================================================
-function applyThemeIcon() {
-  const isLight = document.documentElement.getAttribute('data-theme') === 'light';
-  setText('themeIcon', isLight ? '☀️' : '🌙');
-}
-
-function toggleTheme() {
-  const isLight = document.documentElement.getAttribute('data-theme') === 'light';
-  const next = isLight ? 'dark' : 'light';
-  document.documentElement.setAttribute('data-theme', next);
-  localStorage.setItem('aquabot_theme', next);
-  applyThemeIcon();
-}
 
 // ============================================================
 // KML PARSER
@@ -9960,7 +9945,6 @@ function confirmNewPond() {
 // INIT
 // ============================================================
 function init() {
-  applyThemeIcon();
   toggleSatelliteViewDash(true);
   loadPonds();
   try { const sp = localStorage.getItem('aquabot_params'); if (sp) Object.assign(params, JSON.parse(sp)); } catch {}
