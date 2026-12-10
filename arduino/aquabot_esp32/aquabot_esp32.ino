@@ -71,6 +71,8 @@ unsigned long ntripLastGgaMs  = 0;
 unsigned long ntripLastLogMs  = 0;
 uint32_t      ntripBytesSinceLog = 0;
 String        ntripMount      = "";   // point de montage utilisé (choisi automatiquement en mode AUTO)
+float         ntripBaseKm     = 0;    // distance à cette base (mode AUTO ; 0 = inconnue)
+int           ntripBasesNearby = 0;   // bases à moins de NTRIP_MAX_BASE_KM (mode AUTO)
 bool          ntripWaitFixLogged = false;
 
 // ── Structure 2D ─────────────────────────────────────────────────────
@@ -486,7 +488,7 @@ bool findNearestMountpoint() {
   c.print("GET / HTTP/1.0\r\nUser-Agent: NTRIP AquaBot/1.0\r\nAuthorization: Basic " NTRIP_AUTH_B64 "\r\n\r\n");
   String best = "";
   double bestKm2 = 1e12;
-  int count = 0;
+  int count = 0, nearby = 0;
   double cosLat = cos(gpsLat * M_PI / 180.0);
   unsigned long t0 = millis();
   while ((c.connected() || c.available()) && millis() - t0 < 20000) {
@@ -509,6 +511,7 @@ bool findNearestMountpoint() {
     count++;
     double dy = (lat - gpsLat) * 111.32, dx = (lon - gpsLng) * 111.32 * cosLat;
     double km2 = dx * dx + dy * dy;
+    if (km2 <= NTRIP_MAX_BASE_KM * NTRIP_MAX_BASE_KM) nearby++;
     if (km2 < bestKm2) { bestKm2 = km2; best = mount; }
   }
   c.stop();
@@ -517,8 +520,11 @@ bool findNearestMountpoint() {
     return false;
   }
   double km = sqrt(bestKm2);
-  ntripMount = best;
-  Serial.println("[NTRIP] Base la plus proche : " + best + " à " + String(km, 1) + " km (" + String(count) + " bases)"
+  ntripMount       = best;
+  ntripBaseKm      = km;
+  ntripBasesNearby = nearby;
+  Serial.println("[NTRIP] Base la plus proche : " + best + " à " + String(km, 1) + " km (" + String(nearby) + " à moins de "
+                 + String((int)NTRIP_MAX_BASE_KM) + " km, " + String(count) + " au total)"
                  + (km > NTRIP_MAX_BASE_KM ? " — trop loin pour une précision centimétrique garantie" : ""));
   return true;
 }
@@ -1240,6 +1246,8 @@ void sendTelemetry() {
     // Niveau d'eau par altitude RTK (voir updateWaterLevel) et correction appliquée à la pompe
     "\"ntripOk\":"          + fsB(ntripReceiving())      + ","
     "\"ntripBase\":"        + fsS(ntripMount)            + ","
+    "\"ntripBaseKm\":"      + fsD(ntripBaseKm)           + ","
+    "\"ntripBasesNearby\":" + fsI(ntripBasesNearby)      + ","
     "\"gpsAlt\":"           + fsD(gpsAltMSL)             + ","
     "\"gpsVAcc\":"          + fsD(gpsVAcc)               + ","
     "\"waterLevelOk\":"     + fsB(waterLevelFresh())     + ","

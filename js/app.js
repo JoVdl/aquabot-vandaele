@@ -1194,7 +1194,17 @@ function robotPresenceDetailsHTML(t) {
   if (t.compassReady !== undefined) capteurs.push(t.compassReady ? 'Boussole ✓' : 'Boussole ✗ non détectée');
   if (capteurs.length) lines.push(`🔧 ${capteurs.join(' · ')}`);
   if (t.ntripOk !== undefined) {
-    lines.push(`🛰 Corrections RTK : ${t.ntripOk ? 'reçues' : 'non reçues'}` + (t.ntripBase ? ` (base ${t.ntripBase})` : ''));
+    let base = '';
+    if (t.ntripBase) {
+      const km = t.ntripBaseKm > 0 ? ` à ${t.ntripBaseKm.toFixed(1).replace('.', ',')} km` : '';
+      // Au-delà de ~35 km de la base, le RTK centimétrique n'est plus garanti.
+      const far = t.ntripBaseKm > 35 ? ' ⚠ trop loin pour le cm' : '';
+      base = ` (base ${t.ntripBase}${km}${far})`;
+    }
+    lines.push(`🛰 Corrections RTK : ${t.ntripOk ? 'reçues' : 'non reçues'}${base}`);
+    if (t.ntripBase && Number.isFinite(t.ntripBasesNearby) && t.ntripBaseKm > 0) {
+      lines.push(`📡 ${t.ntripBasesNearby} base${t.ntripBasesNearby > 1 ? 's' : ''} Centipède à moins de 35 km`);
+    }
   }
   if (t.wifiSsid) {
     lines.push(`📶 ${t.wifiSsid}`
