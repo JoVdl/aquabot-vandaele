@@ -1235,10 +1235,14 @@ function updateRobotPresenceUI() {
 // Rose fixe (Nord en haut, comme la carte) et silhouette du robot qui tourne selon le cap reçu
 // en télémétrie. Rafraîchie par updateRobotPresenceUI (chaque message + tick d'1 s).
 const COMPASS_POINTS_16 = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSO','SO','OSO','O','ONO','NO','NNO'];
-const COMPASS_NAMES_8   = ['Nord','Nord-Est','Est','Sud-Est','Sud','Sud-Ouest','Ouest','Nord-Ouest'];
+// Même découpage (16 directions) pour l'abréviation et le nom complet : « ESE · Est » mélangeait
+// 16 et 8 directions et prêtait à confusion.
+const COMPASS_NAMES_16  = ['Nord','Nord-Nord-Est','Nord-Est','Est-Nord-Est','Est','Est-Sud-Est','Sud-Est','Sud-Sud-Est',
+                           'Sud','Sud-Sud-Ouest','Sud-Ouest','Ouest-Sud-Ouest','Ouest','Ouest-Nord-Ouest','Nord-Ouest','Nord-Nord-Ouest'];
 function compassPointLabel(deg) {
   const d = ((deg % 360) + 360) % 360;
-  return { short: COMPASS_POINTS_16[Math.round(d / 22.5) % 16], long: COMPASS_NAMES_8[Math.round(d / 45) % 8] };
+  const i = Math.round(d / 22.5) % 16;
+  return { short: COMPASS_POINTS_16[i], long: COMPASS_NAMES_16[i] };
 }
 
 let _compassRoseBuilt = false;
