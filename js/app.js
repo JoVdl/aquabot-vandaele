@@ -673,6 +673,15 @@ function sendRobotCommand(cmd, extra) {
     timestamp: Date.now(),
     antennaHeight: params.antennaHeight,
   };
+  // Tuyau : ancre sur la berge (lat/lng), sortie sur le robot, rotation max — le robot s'oriente
+  // pour ne jamais vriller le tuyau (voir hoseSteer côté firmware, même logique qu'ici).
+  const anchorLL = state.pond.hoseAnchor ? metersToLatLng(state.pond.hoseAnchor.x, state.pond.hoseAnchor.y) : null;
+  if (anchorLL) {
+    doc.hoseAnchorLat   = anchorLL.lat;
+    doc.hoseAnchorLng   = anchorLL.lng;
+    doc.hoseOutletAngle = params.hoseOutletAngle;
+    doc.hoseTwistMax    = hoseTwistMaxParam();
+  }
   let targets = null;
   if (cmd === 'start' && state.plannedPath.length) {
     // Encodage compact ("x,y;x,y;...") plutôt qu'un tableau Firestore de maps imbriquées :
@@ -1501,6 +1510,18 @@ function robotPresenceDetailsHTML(t) {
     rows.push(_rpRow('Niveau d\'eau', '<span class="rp-muted">attend le RTK fixé</span>'));
   }
 
+  // Rotation du robot par rapport au tuyau (voir hoseSteer côté firmware) : 0° = sortie du tuyau
+  // tournée vers l'ancre sur la berge ; le signe dit dans quel sens le tuyau se vrille.
+  if (Number.isFinite(t.hoseTwist)) {
+    const tw = Math.round(t.hoseTwist);
+    const max = Number.isFinite(t.hoseTwistMax) ? t.hoseTwistMax : hoseTwistMaxParam();
+    const over = Math.abs(tw) > max;
+    let v = `${tw > 0 ? '+' : ''}${tw}°`;
+    v += over ? ' <span class="rp-warn">trop vrillé</span>' : ` <span class="rp-sub">max ±${Math.round(max)}°</span>`;
+    if (t.hoseReverse && working) v += ' <span class="rp-sub rp-block">recule pour ménager le tuyau</span>';
+    rows.push(_rpRow('Tuyau', v));
+  }
+
   if (t.ntripBase) {
     const km = t.ntripBaseKm > 0 ? ` · ${t.ntripBaseKm.toFixed(1).replace('.', ',')} km` : '';
     // Au-delà de ~35 km de la base, le RTK centimétrique n'est plus garanti.
@@ -2112,6 +2133,12 @@ let params = {
   // (niveau d'eau, fond) ; les corrections de profondeur de la pompe n'en dépendent pas, car elle
   // s'annule entre le relevé et le chantier tant qu'elle ne change pas.
   antennaHeight: 0.9,
+  // Sortie du tuyau d'évacuation sur le robot, en degrés par rapport à l'avant, sens horaire
+  // (180 = arrière, 0 = avant, 90 = droite, 270 = gauche) — voir hoseSteer().
+  hoseOutletAngle: 180,
+  // Rotation maximale tolérée du robot par rapport à la ligne du tuyau (°, de part et d'autre) :
+  // au-delà, il recule ou tourne dans l'autre sens plutôt que de vriller/enrouler le tuyau.
+  hoseTwistMax: 120,
   workMode: 'mini-cycles',   // standard | mini-cycles | double-pass | intensive
   // Forme du parcours planifié (voir planPath) : 'lines' = balayage en lignes (boustrophedon) ;
   // 'spiral' = anneaux concentriques depuis l'ANCRE du tuyau (berge), vers l'extérieur — respecte
@@ -2527,6 +2554,81 @@ function generateGrid(polygon) {
 // (params.routeType), le parcours doit toujours avancer en s'éloignant progressivement de
 // l'ancre, sans jamais revenir en arrière — sous peine d'enrouler/emmêler le tuyau autour du
 // robot ou d'un obstacle déjà dépassé.
+// ── Orientation du robot par rapport au tuyau ────────────────────────────────
+// Le tuyau flottant part d'une ancre fixe sur la berge et arrive sur le robot par une sortie
+// (params.hoseOutletAngle). Si le robot fait des tours sur lui-même, le tuyau se vrille et
+// s'enroule. On suit donc en continu la « rotation du tuyau » : l'écart, cumulé sans jamais
+// revenir à 0 après un tour, entre la direction de la sortie et la direction de l'ancre.
+// Pour chaque nouvelle cible, le robot choisit parmi 4 manœuvres (avancer/reculer × tourner à
+// gauche/à droite) celle qui tourne le moins tout en gardant cette rotation sous hoseTwistMax ;
+// la marche arrière est un peu pénalisée (hélices moins efficaces). Même logique que hoseSteer()
+// dans le firmware.
+const HOSE_REVERSE_PENALTY_DEG = 60;
+function wrap180(a) { return ((a + 180) % 360 + 360) % 360 - 180; }
+function hoseMisalignDeg(x, y, headingDeg, anchor, outletDeg) {
+  const hoseDir = Math.atan2(anchor.x - x, anchor.y - y) * 180 / Math.PI;
+  return wrap180(headingDeg + outletDeg - hoseDir);
+}
+function hoseTwistMaxParam() { return Math.max(60, Math.min(170, params.hoseTwistMax || 120)); }
+function newHoseNav() { return { twist: 0, prevE: null, mode: null, targetKey: null }; }
+// Met à jour la rotation cumulée — à appeler à chaque pas, même à l'arrêt (vent, tuyau qui tire).
+function hoseTrackTwist(nav, x, y, headingDeg, anchor, outletDeg) {
+  const e = hoseMisalignDeg(x, y, headingDeg, anchor, outletDeg);
+  nav.twist = nav.prevE === null ? e : nav.twist + wrap180(e - nav.prevE);
+  nav.prevE = e;
+}
+// Choix de la manœuvre pour une nouvelle cible. La rotation du tuyau évolue aussi pendant le
+// trajet (en tournant autour de l'ancre, la ligne du tuyau pivote) : on vérifie donc la limite
+// juste après le pivot ET à l'arrivée sur la cible.
+function _hoseChooseMode(nav, x, y, headingDeg, target, anchor, twistMax) {
+  const bearing = Math.atan2(target.x - x, target.y - y) * 180 / Math.PI;
+  const hoseNow = Math.atan2(anchor.x - x, anchor.y - y) * 180 / Math.PI;
+  const hoseAtTarget = Math.atan2(anchor.x - target.x, anchor.y - target.y) * 180 / Math.PI;
+  const sweep = wrap180(hoseAtTarget - hoseNow);
+  let best = null;
+  for (const reverse of [false, true]) {
+    const d = wrap180((reverse ? bearing + 180 : bearing) - headingDeg);
+    for (const delta of [d, d - (d >= 0 ? 360 : -360)]) {
+      const afterPivot = nav.twist + delta;
+      const worst = Math.max(Math.abs(afterPivot), Math.abs(afterPivot - sweep));
+      const cost = (worst <= twistMax - 10 ? 0 : 10000 + worst)   // 10° de marge (pivot imparfait)
+                 + Math.abs(delta) + (reverse ? HOSE_REVERSE_PENALTY_DEG : 0);
+      if (!best || cost < best.cost) best = { cost, reverse, desiredTwist: afterPivot };
+    }
+  }
+  return best;
+}
+// Renvoie l'erreur de cap à corriger (°, >0 = pivoter à droite ; peut dépasser 180 quand le
+// robot doit faire « le grand tour » pour dévriller) et le sens de marche. La manœuvre est
+// choisie une fois par cible — la remettre en cause en plein trajet faisait hésiter le robot
+// (pivots inutiles) ; seule exception, une seule fois par cible : rotation devenue excessive
+// (vent, tuyau qui tire), on rechoisit pour dévriller.
+function hoseSteer(nav, x, y, headingDeg, target, targetKey, twistMax, anchor) {
+  const bearing = Math.atan2(target.x - x, target.y - y) * 180 / Math.PI;
+  const fresh = !nav.mode || nav.targetKey !== targetKey;
+  const unsafe = Math.abs(nav.twist) > twistMax + 40 && !nav.safetyUsed;
+  if (fresh || unsafe) {
+    nav.mode = _hoseChooseMode(nav, x, y, headingDeg, target, anchor, twistMax);
+    nav.safetyUsed = fresh ? false : true;
+    nav.targetKey = targetKey;
+  }
+  const d = wrap180((nav.mode.reverse ? bearing + 180 : bearing) - headingDeg);
+  let want = nav.twist + d;
+  while (want - nav.mode.desiredTwist > 180)  want -= 360;   // reste sur la branche choisie
+  while (want - nav.mode.desiredTwist < -180) want += 360;
+  nav.mode.desiredTwist = want;
+  return { errDeg: want - nav.twist, reverse: nav.mode.reverse };
+}
+
+// Point de sortie du tuyau sur le robot (bord du robot, du côté de params.hoseOutletAngle), en
+// mètres — le tuyau dessiné part de là plutôt que du centre.
+function hoseOutletPoint(robot) {
+  const o = (params.hoseOutletAngle || 0) * Math.PI / 180;
+  const lx = Math.sin(o) * ROBOT_REAL_HALF_X, ly = Math.cos(o) * ROBOT_REAL_HALF_Y;
+  const h = (robot.heading || 0) * Math.PI / 180;
+  return { x: robot.x + lx * Math.cos(h) + ly * Math.sin(h), y: robot.y - lx * Math.sin(h) + ly * Math.cos(h) };
+}
+
 function planPath(cells) {
   if (params.routeType === 'spiral') return planPathSpiral(cells);
   if (params.routeType === 'spiral-center') return planPathSpiralCenter(cells);
@@ -6254,7 +6356,7 @@ function saveParameters() {
     pWaterDepth:'waterDepth', pMudDepth:'mudDepth', pPumpTime:'pumpTime',
     pPumpDescentSpeed:'pumpDescentSpeed', pPumpAscentSpeed:'pumpAscentSpeed',
     pPumpFlow:'pumpFlow', pRobotSpeed:'robotSpeed', pCurageResidualMud:'curageResidualMud',
-    pAntennaHeight:'antennaHeight',
+    pAntennaHeight:'antennaHeight', pHoseOutletAngle:'hoseOutletAngle', pHoseTwistMax:'hoseTwistMax',
   };
   for (const [domId, key] of Object.entries(domMap)) {
     const el = document.getElementById(domId);
@@ -6285,6 +6387,7 @@ function loadDefaultParameters() {
   params.waterDepth = 2.0; params.mudDepth = 0.3; params.pumpTime = 30;
   params.pumpDescentSpeed = 0.05; params.pumpAscentSpeed = 0.08;
   params.pumpFlow = 500; params.robotSpeed = 0.20; params.antennaHeight = 0.9;
+  params.hoseOutletAngle = 180; params.hoseTwistMax = 120;
   syncParamsToDOM();
   showToast('Valeurs par défaut restaurées');
 }
@@ -6299,7 +6402,7 @@ function syncParamsToDOM() {
     pWaterDepth:'waterDepth', pMudDepth:'mudDepth', pPumpTime:'pumpTime',
     pPumpDescentSpeed:'pumpDescentSpeed', pPumpAscentSpeed:'pumpAscentSpeed',
     pPumpFlow:'pumpFlow', pRobotSpeed:'robotSpeed', pCurageResidualMud:'curageResidualMud',
-    pAntennaHeight:'antennaHeight',
+    pAntennaHeight:'antennaHeight', pHoseOutletAngle:'hoseOutletAngle', pHoseTwistMax:'hoseTwistMax',
   };
   // Ne jamais écraser un champ que l'utilisateur est en train de modifier sur CET appareil —
   // important maintenant que cette fonction peut aussi être déclenchée par un changement
@@ -6499,7 +6602,7 @@ function renderPondCanvas(canvas) {
 
   // Tuyau d'évacuation flottant — de l'ancre (berge) au robot, en petites courbes
   if (state.pond.hoseAnchor) {
-    const hosePts = computeHoseCurvePoints(state.pond.hoseAnchor, state.robot, 24, _hoseRequiredLenCache);
+    const hosePts = computeHoseCurvePoints(state.pond.hoseAnchor, hoseOutletPoint(state.robot), 24, _hoseRequiredLenCache);
     ctx.beginPath();
     hosePts.forEach((p, i) => {
       const s = worldToScreen(p.x, p.y);
@@ -6889,6 +6992,7 @@ async function startSimulation() {
   // après un chantier terminé, sélectionner une NOUVELLE zone puis "Démarrer" réutilisait l'ANCIEN
   // chemin (toujours non vide) au lieu de recalculer depuis la nouvelle sélection.
   const isResume = state.robot.state === 'paused';
+  if (!isResume) state.robot._hoseNav = null; // tuyau supposé posé sans torsion au départ
   if (state.robotMode === 'real') {
     // Un seul robot physique : s'il travaille encore (ou est en pause) sur un AUTRE étang que
     // celui-ci, "start" sera de toute façon refusé par le firmware (robotState pas IDLE/DONE)
@@ -7160,27 +7264,43 @@ function simulationTick() {
         // arrière "gratuite" pour se recaler), et ne tourne jamais instantanément sur lui-même
         // comme le ferait un propulseur holonome. Remplace l'ancien déplacement en ligne droite
         // directe vers la cible (valable seulement avec le montage à 4 propulseurs abandonné).
-        const bearingRad = Math.atan2(dx, dy);
-        let relRad = bearingRad - (robot.heading || 0) * Math.PI / 180;
-        while (relRad > Math.PI)  relRad -= 2 * Math.PI;
-        while (relRad < -Math.PI) relRad += 2 * Math.PI;
-        const relDeg = relRad * 180 / Math.PI;
+        // Avec une ancre de tuyau : orientation choisie pour ne jamais vriller le tuyau (voir
+        // hoseSteer) — le robot peut reculer, ou tourner « dans l'autre sens ».
+        const anchor = state.pond?.hoseAnchor;
+        let relDeg, reverse = false;
+        if (anchor) {
+          if (!robot._hoseNav) robot._hoseNav = newHoseNav();
+          hoseTrackTwist(robot._hoseNav, robot.x, robot.y, robot.heading || 0, anchor, params.hoseOutletAngle);
+          const steer = hoseSteer(robot._hoseNav, robot.x, robot.y, robot.heading || 0,
+                                  { x: targetCell.cx, y: targetCell.cy }, robot.currentCellIdx, hoseTwistMaxParam(), anchor);
+          relDeg = steer.errDeg; reverse = steer.reverse;
+        } else {
+          relDeg = wrap180(Math.atan2(dx, dy) * 180 / Math.PI - (robot.heading || 0));
+        }
+        const relRad = relDeg * Math.PI / 180;
 
         const turnRateDegPerSec = 70; // vitesse de pivot plausible, pas de valeur mesurée réelle
-        const turnStep = Math.max(-turnRateDegPerSec * dt, Math.min(turnRateDegPerSec * dt, relDeg));
+        // Plafonné à 45° par image : en simulation accélérée (×200), un pas de temps énorme faisait
+        // pivoter de plus d'un demi-tour d'un coup, et le suivi de rotation du tuyau (qui ne voit
+        // que les écarts d'une image à l'autre) se trompait de sens.
+        const maxTurn = Math.min(45, turnRateDegPerSec * dt);
+        const turnStep = Math.max(-maxTurn, Math.min(maxTurn, relDeg));
         robot.heading = ((robot.heading || 0) + turnStep + 360) % 360;
 
-        const forwardFrac = Math.max(0, Math.cos(relRad));
-        const step = params.robotSpeed * dt * forwardFrac;
+        // Pivoter d'abord, avancer ensuite (comme controlThrusters() dans le firmware) : poussée
+        // seulement à moins de 60° du bon cap, d'autant plus forte que le robot est aligné (cos²).
+        const forwardFrac = Math.abs(relDeg) < 60 ? Math.cos(relRad) ** 2 : 0;
+        const step = params.robotSpeed * dt * forwardFrac * (reverse ? 0.6 : 1); // hélices moins efficaces en arrière
         const moveStep = Math.min(step, d);
-        const headingRad = robot.heading * Math.PI / 180;
+        const headingRad = (robot.heading + (reverse ? 180 : 0)) * Math.PI / 180;
         robot.x += Math.sin(headingRad) * moveStep;
         robot.y += Math.cos(headingRad) * moveStep;
 
+        const dir = reverse ? -1 : 1;
         const turnFrac = Math.max(-1, Math.min(1, relDeg / 45));
         robot.motors = [
-          Math.round(Math.max(-100, Math.min(100, (forwardFrac + turnFrac) * 100))),
-          Math.round(Math.max(-100, Math.min(100, (forwardFrac - turnFrac) * 100))),
+          Math.round(Math.max(-100, Math.min(100, (dir * forwardFrac + turnFrac) * 100))),
+          Math.round(Math.max(-100, Math.min(100, (dir * forwardFrac - turnFrac) * 100))),
         ];
       }
       break;
@@ -9437,7 +9557,7 @@ let _satModeDash         = true; // vue satellite par défaut
 // Met à jour la courbe du tuyau sans tout reconstruire (appelé pendant le glisser de l'ancre)
 function _refreshHosePolylineDash() {
   if (!_hosePolylineDash || !state.pond?.hoseAnchor) return;
-  const pts = _hoseLatLngs(state.pond.hoseAnchor, state.robot);
+  const pts = _hoseLatLngs(state.pond.hoseAnchor, hoseOutletPoint(state.robot));
   _hosePolylineDash.setLatLngs(pts);
   if (_hoseOutlineDash) _hoseOutlineDash.setLatLngs(pts);
   if (_depositSegmentDash && state.pond.depositZone) {
@@ -9639,7 +9759,7 @@ function _rebuildDynamicLayersDash() {
   // Tuyau d'évacuation flottant — courbe de l'ancre (berge, déplaçable) au robot
   _hosePolylineDash = null; _hoseOutlineDash = null;
   if (state.pond.hoseAnchor) {
-    const hosePts = _hoseLatLngs(state.pond.hoseAnchor, state.robot);
+    const hosePts = _hoseLatLngs(state.pond.hoseAnchor, hoseOutletPoint(state.robot));
     if (hosePts.length > 1) {
       _hoseOutlineDash = L.polyline(hosePts, { color: '#000', weight: 7, opacity: 0.4, lineCap: 'round' }).addTo(_leafletMapDash);
       _dynamicLayersDash.push(_hoseOutlineDash);
@@ -9675,7 +9795,7 @@ function _updateDynamicLayersDashPosition() {
   }
 
   if (state.pond.hoseAnchor) {
-    const pts = _hoseLatLngs(state.pond.hoseAnchor, state.robot);
+    const pts = _hoseLatLngs(state.pond.hoseAnchor, hoseOutletPoint(state.robot));
     if (_hosePolylineDash) _hosePolylineDash.setLatLngs(pts);
     if (_hoseOutlineDash)  _hoseOutlineDash.setLatLngs(pts);
   }

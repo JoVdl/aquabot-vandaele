@@ -172,6 +172,27 @@ int    gpsSIV      = 0;     // nombre de satellites utilisés
 
 // ── Niveau d'eau (voir updateWaterLevel) ──────────────────────────────
 float p_antennaHeight      = DEFAULT_ANTENNA_HEIGHT;
+
+// ── Tuyau d'évacuation : orientation du robot ─────────────────────────
+// Ancre du tuyau sur la berge (lat/lng), sortie du tuyau sur le robot (° depuis l'avant, sens
+// horaire, 180 = arrière) et rotation max tolérée : envoyés par l'app avec chaque commande.
+// Voir hoseSteer() — même logique que dans js/app.js.
+double hoseAnchorLat = 0, hoseAnchorLng = 0;
+bool   hoseAnchorSet = false;
+float  p_hoseOutletAngle = 180.0f;
+float  p_hoseTwistMax    = 120.0f;
+#define HOSE_REVERSE_PENALTY_DEG 60.0f
+#define HOSE_REVERSE_FACTOR      1.0f   // poussée en marche arrière (relative), à ajuster aux essais
+struct HoseNav {
+  float twist;         // rotation cumulée robot / ligne du tuyau (°), sans retour à 0 après un tour
+  float prevE;
+  bool  havePrev;
+  bool  haveMode;
+  bool  reverse;       // marche arrière choisie pour la cible en cours
+  float desiredTwist;
+  int   targetKey;
+};
+HoseNav hoseNav = { 0, 0, false, false, false, 0, -1 };
 float waterSurfaceAlt      = 0;   // m — altitude filtrée de la surface de l'eau
 bool  waterLevelEverValid  = false;
 unsigned long lastWaterLevelMs = 0;
@@ -539,6 +560,77 @@ void readCompass() {
 // ─────────────────────────────────────────────────────────────────────
 float motorThrust[4] = {0, 0, 0, 0}; // [0]=gauche, [1]=droite (-255..255, pour la télémétrie) — [2]/[3] inutilisés (2 moteurs seulement)
 
+float wrap180(float a) {
+  while (a > 180.0f)   a -= 360.0f;
+  while (a <= -180.0f) a += 360.0f;
+  return a;
+}
+
+// Écart entre la direction de la sortie du tuyau et la direction de l'ancre (°, -180..180).
+float hoseMisalignDeg() {
+  Vec2 a = gpsToLocal(hoseAnchorLat, hoseAnchorLng);
+  float hoseDir = atan2f(a.x - currentPos.x, a.y - currentPos.y) * 180.0f / PI;
+  return wrap180(currentHeading + p_hoseOutletAngle - hoseDir);
+}
+
+// Rotation cumulée du tuyau — appelée à chaque tour de boucle, même à l'arrêt ou en pompage
+// (le vent et le tuyau peuvent faire tourner le robot). Au démarrage, on suppose le tuyau posé
+// sans torsion.
+void hoseTrackTwist() {
+  if (!hoseAnchorSet || !gpsValid || !compassReady) return;
+  float e = hoseMisalignDeg();
+  hoseNav.twist = hoseNav.havePrev ? hoseNav.twist + wrap180(e - hoseNav.prevE) : e;
+  hoseNav.prevE = e;
+  hoseNav.havePrev = true;
+}
+
+// Choisit parmi avancer/reculer × tourner à gauche/à droite la manœuvre qui tourne le moins tout
+// en gardant la rotation du tuyau sous p_hoseTwistMax (10° de marge, marche arrière un peu
+// pénalisée). La ligne du tuyau pivote aussi pendant le trajet (en tournant autour de l'ancre) :
+// la limite est vérifiée juste après le pivot ET à l'arrivée.
+void hoseChooseMode(float bearingDeg) {
+  Vec2 a = gpsToLocal(hoseAnchorLat, hoseAnchorLng);
+  float hoseNow      = atan2f(a.x - currentPos.x, a.y - currentPos.y) * 180.0f / PI;
+  float hoseAtTarget = atan2f(a.x - targetPos.x,  a.y - targetPos.y)  * 180.0f / PI;
+  float sweep = wrap180(hoseAtTarget - hoseNow);
+  float bestCost = 1e9f;
+  for (int r = 0; r < 2; r++) {
+    float d = wrap180((r ? bearingDeg + 180.0f : bearingDeg) - currentHeading);
+    float deltas[2] = { d, d - (d >= 0 ? 360.0f : -360.0f) };
+    for (int k = 0; k < 2; k++) {
+      float afterPivot = hoseNav.twist + deltas[k];
+      float worst = max(fabsf(afterPivot), fabsf(afterPivot - sweep));
+      float cost = (worst <= p_hoseTwistMax - 10.0f ? 0.0f : 10000.0f + worst)
+                 + fabsf(deltas[k]) + (r ? HOSE_REVERSE_PENALTY_DEG : 0.0f);
+      if (cost < bestCost) { bestCost = cost; hoseNav.reverse = (r == 1); hoseNav.desiredTwist = afterPivot; }
+    }
+  }
+  hoseNav.haveMode = true;
+}
+
+// Erreur de cap à corriger (°, >0 = pivoter à droite ; peut dépasser 180 pour faire le grand tour).
+// Manœuvre choisie une fois par cible (la remettre en cause en plein trajet faisait hésiter le
+// robot) ; une seule exception par cible : rotation devenue excessive (vent, tuyau qui tire).
+bool hoseSafetyUsed = false;
+float hoseSteer(float bearingDeg, int targetKey) {
+  bool fresh  = !hoseNav.haveMode || hoseNav.targetKey != targetKey;
+  bool unsafe = fabsf(hoseNav.twist) > p_hoseTwistMax + 40.0f && !hoseSafetyUsed;
+  if (fresh || unsafe) {
+    hoseChooseMode(bearingDeg);
+    hoseSafetyUsed = !fresh;
+    hoseNav.targetKey = targetKey;
+    Serial.println(String("[TUYAU] cible ") + targetKey + (hoseNav.reverse ? " : marche arrière" : " : marche avant")
+                   + ", rotation " + String(hoseNav.twist, 0) + "° -> " + String(hoseNav.desiredTwist, 0) + "°"
+                   + (fresh ? "" : " (dévrillage)"));
+  }
+  float d = wrap180((hoseNav.reverse ? bearingDeg + 180.0f : bearingDeg) - currentHeading);
+  float want = hoseNav.twist + d;
+  while (want - hoseNav.desiredTwist > 180.0f)  want -= 360.0f;  // reste sur la branche choisie
+  while (want - hoseNav.desiredTwist < -180.0f) want += 360.0f;
+  hoseNav.desiredTwist = want;
+  return want - hoseNav.twist;
+}
+
 void controlThrusters() {
   if (!gpsValid || !compassReady) { stopAllMotors(); return; }
 
@@ -546,14 +638,21 @@ void controlThrusters() {
   float distToTarget = dist2D(currentPos, targetPos);
   if (distToTarget < ARRIVAL_THRESHOLD) { stopAllMotors(); return; }
 
-  float bearingToTarget = atan2f(dx, dy);                        // radians, 0 = Nord
-  float relRad = bearingToTarget - currentHeading * PI / 180.0f; // cible, repère robot
-  while (relRad > PI)  relRad -= 2 * PI;                         // normalisé en -180°..+180°
-  while (relRad < -PI) relRad += 2 * PI;                         // (nécessaire ici pour KP_TURN,
-                                                                  // inutile avant avec cos/sin seuls)
-  float relDeg = relRad * 180.0f / PI; // >0 = cible à droite → pivoter à droite
+  float bearingDeg = atan2f(dx, dy) * 180.0f / PI;               // 0 = Nord
+  // Avec une ancre de tuyau : orientation qui ne vrille jamais le tuyau (voir hoseSteer) — le
+  // robot peut reculer ou tourner « dans l'autre sens ». Sinon : cap direct vers la cible.
+  // La clé de cible change à chaque case (curage) ou point de relevé (bathy).
+  int targetKey = (bathyState != BATHY_IDLE) ? 100000 + bathyCurrentIdx : currentCellIdx;
+  float relDeg = hoseAnchorSet ? hoseSteer(bearingDeg, targetKey)
+                               : wrap180(bearingDeg - currentHeading); // >0 = pivoter à droite
+  float relRad = constrain(relDeg, -180.0f, 180.0f) * PI / 180.0f;
+  float dir = (hoseAnchorSet && hoseNav.reverse) ? -HOSE_REVERSE_FACTOR : 1.0f;
 
-  float forward = constrain(distToTarget * KP_THRUST, 0.0f, MAX_PWM) * max(0.0f, cosf(relRad));
+  // Pivoter d'abord, avancer ensuite : poussée seulement quand le robot est à moins de 60° du
+  // bon cap, et d'autant plus qu'il est bien aligné (cos²) — avancer en tournant lui faisait
+  // décrire des cercles autour de la cible (et vriller le tuyau) au lieu de l'atteindre.
+  float align = fabsf(relDeg) < 60.0f ? cosf(relRad) * cosf(relRad) : 0.0f;
+  float forward = dir * constrain(distToTarget * KP_THRUST, 0.0f, MAX_PWM) * align;
   float turn     = constrain(relDeg * KP_TURN, -MAX_PWM, MAX_PWM);
 
   float thrust[2] = {
@@ -1186,6 +1285,18 @@ void pollCommands() {
   if (pondNameField.length()) currentPondName = pondNameField;
   // Hauteur de l'antenne GPS au-dessus de l'eau (réglage de l'app), jointe à chaque commande.
   p_antennaHeight = fsNum(fields["antennaHeight"], p_antennaHeight);
+  // Tuyau : ancre sur la berge + sortie sur le robot + rotation max (voir hoseSteer)
+  if (!fields["hoseAnchorLat"].isNull()) {
+    double la = fields["hoseAnchorLat"]["doubleValue"] | 0.0;
+    double lo = fields["hoseAnchorLng"]["doubleValue"] | 0.0;
+    bool changed = !hoseAnchorSet || fabs(la - hoseAnchorLat) > 1e-7 || fabs(lo - hoseAnchorLng) > 1e-7;
+    hoseAnchorLat = la; hoseAnchorLng = lo;
+    hoseAnchorSet = (la != 0 || lo != 0);
+    p_hoseOutletAngle = fsNum(fields["hoseOutletAngle"], p_hoseOutletAngle);
+    p_hoseTwistMax    = constrain(fsNum(fields["hoseTwistMax"], p_hoseTwistMax), 60.0f, 170.0f);
+    // Nouvelle ancre (autre étang, ancre déplacée) : tuyau supposé reposé sans torsion
+    if (changed) { hoseNav.havePrev = false; hoseNav.haveMode = false; }
+  }
   oledUpdate();  // réaction immédiate sur l'écran dès qu'une action de l'app arrive
 
   // ── START ─────────────────────────────────────────────────────────
@@ -1430,6 +1541,12 @@ void sendTelemetry() {
     "\"miniCyclesDone\":" + fsI(miniCyclesDone) + ","
     "\"currentCellIdx\":" + fsI(currentCellIdx) + ","
     "\"heading\":"       + fsD(currentHeading) + ","
+    // Rotation du robot par rapport au tuyau (voir hoseSteer) — absente sans ancre
+    + (hoseAnchorSet && hoseNav.havePrev
+         ? String(String("\"hoseTwist\":") + fsD(hoseNav.twist) + ","
+           + "\"hoseTwistMax\":" + fsD(p_hoseTwistMax) + ","
+           + "\"hoseReverse\":" + fsB(hoseNav.reverse && robotState == STATE_MOVING) + ",")
+         : String("")) +
     // motorThrust est en PWM brut (-255..255) — l'app (côté simulation comme réel) attend un
     // pourcentage (-100..100), voir computeInstantPowerBreakdown() dans js/app.js.
     "\"motor0\":"        + fsD(motorThrust[0] / 255.0f * 100.0f) + ","
@@ -1810,6 +1927,7 @@ void loop() {
   gpsWatchdog();
   compassRetry();
   readCompass();
+  hoseTrackTwist();
 
   // Boucle robot
   if (robotState != STATE_IDLE && robotState != STATE_PAUSED && robotState != STATE_DONE) {

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>AquaBot Vandaele — Curage Autonome 2026</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="css/style.css?v=174">
+  <link rel="stylesheet" href="css/style.css?v=175">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
   <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" crossorigin=""/>
 </head>
@@ -26,7 +26,7 @@
         <span class="logo-title">AquaBot <span class="logo-company">Vandaele</span></span>
         <!-- Numéro de version — à incrémenter de 1 à chaque push vers main (voir CLAUDE.md),
              pour que l'utilisateur voie en un coup d'œil si son appareil a la dernière version. -->
-        <span class="logo-version" id="appVersion">v174</span>
+        <span class="logo-version" id="appVersion">v175</span>
       </div>
     </div>
     <div class="header-status">
@@ -564,6 +564,14 @@
               <div class="param-row"><span class="param-lbl">Débit pompe (L/min)</span><input type="number" min="1" class="param-input" id="pPumpFlow" value="500"></div>
               <div class="param-row"><span class="param-lbl">Vitesse déplacement robot (m/s)</span><input type="number" step="0.01" min="0.01" class="param-input" id="pRobotSpeed" value="0.20"></div>
               <div class="param-row"><span class="param-lbl" title="Mesurée une fois, robot à l'eau : de la surface de l'eau au centre de l'antenne. Sert à afficher le niveau d'eau en altitude ; la correction de profondeur de la pompe n'en dépend pas.">Hauteur antenne GPS au-dessus de l'eau (m)</span><input type="number" step="0.01" min="0" class="param-input" id="pAntennaHeight" value="0.90"></div>
+              <div class="param-row"><span class="param-lbl" title="Côté du robot par lequel sort le tuyau d'évacuation. Le robot s'oriente pour que cette sortie reste tournée vers l'ancre du tuyau sur la berge.">Sortie du tuyau sur le robot</span>
+                <select class="param-input" id="pHoseOutletAngle">
+                  <option value="180">Arrière</option>
+                  <option value="0">Avant</option>
+                  <option value="270">Côté gauche</option>
+                  <option value="90">Côté droit</option>
+                </select></div>
+              <div class="param-row"><span class="param-lbl" title="De combien le robot peut tourner, de part et d'autre, par rapport à la ligne du tuyau. Au-delà, il recule ou tourne dans l'autre sens plutôt que de vriller le tuyau.">Rotation max. par rapport au tuyau (°)</span><input type="number" step="10" min="60" max="170" class="param-input" id="pHoseTwistMax" value="120"></div>
               <div class="param-row"><span class="param-lbl">Taille de case (m) — fixe</span><input type="number" step="0.1" class="param-input param-input-readonly" id="pCellSize" value="0.40" readonly></div>
             </div>
           </div>
@@ -1168,6 +1176,6 @@
     window.db = firebase.firestore();
   } catch(e) { console.warn("Firebase init failed:", e.message); }
 </script>
-<script src="js/app.js?v=174"></script>
+<script src="js/app.js?v=175"></script>
 </body>
 </html>
