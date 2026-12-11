@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>AquaBot Vandaele — Curage Autonome 2026</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="css/style.css?v=169">
+  <link rel="stylesheet" href="css/style.css?v=170">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
   <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" crossorigin=""/>
 </head>
@@ -26,7 +26,7 @@
         <span class="logo-title">AquaBot <span class="logo-company">Vandaele</span></span>
         <!-- Numéro de version — à incrémenter de 1 à chaque push vers main (voir CLAUDE.md),
              pour que l'utilisateur voie en un coup d'œil si son appareil a la dernière version. -->
-        <span class="logo-version" id="appVersion">v169</span>
+        <span class="logo-version" id="appVersion">v170</span>
       </div>
     </div>
     <div class="header-status">
@@ -905,15 +905,6 @@
          TAB: ROBOT (modèle 3D interactif des composants)
     ============================= -->
     <section class="tab-panel" id="panel-robot">
-      <div class="card robots-switch-card">
-        <div class="card-header"><span>🤖 Mes robots</span></div>
-        <p class="energy-disclaimer" style="padding-top:6px">Cliquez un robot pour voir son propre suivi d'achat ci-dessous (modèle 3D et catalogue de pièces communs à tous, pour l'instant identiques). « 🧭 » amène directement à sa position s'il est déployé sur un chantier.</p>
-        <div class="robots-list" id="robotsSwitchList"></div>
-        <div class="robots-add-row">
-          <input type="text" id="newRobotNameInput" placeholder="Nom du nouveau robot" onkeydown="if(event.key==='Enter') addRobot()">
-          <button class="btn btn-accent btn-sm" onclick="addRobot()">+ Ajouter un robot</button>
-        </div>
-      </div>
       <div class="card robot-compass-card">
         <div class="card-header">
           <span>🧭 Boussole <span id="compassRobotName" class="robot-recap-robot-name"></span></span>
@@ -939,6 +930,15 @@
         </div>
       </div>
 
+      <div class="card robots-switch-card">
+        <div class="card-header"><span>🤖 Mes robots</span></div>
+        <p class="energy-disclaimer" style="padding-top:6px">Cliquez un robot pour voir son propre suivi d'achat ci-dessous (modèle 3D et catalogue de pièces communs à tous, pour l'instant identiques). « 🧭 » amène directement à sa position s'il est déployé sur un chantier.</p>
+        <div class="robots-list" id="robotsSwitchList"></div>
+        <div class="robots-add-row">
+          <input type="text" id="newRobotNameInput" placeholder="Nom du nouveau robot" onkeydown="if(event.key==='Enter') addRobot()">
+          <button class="btn btn-accent btn-sm" onclick="addRobot()">+ Ajouter un robot</button>
+        </div>
+      </div>
       <div class="energy-layout">
         <div class="energy-grid robot-grid">
 
@@ -1167,6 +1167,6 @@
     window.db = firebase.firestore();
   } catch(e) { console.warn("Firebase init failed:", e.message); }
 </script>
-<script src="js/app.js?v=169"></script>
+<script src="js/app.js?v=170"></script>
 </body>
 </html>
