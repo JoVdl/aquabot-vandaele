@@ -390,6 +390,19 @@ void compassSetup() {
   compassReady = i2cResponds && beginOk;
 }
 
+// Boussole branchée après le démarrage : on la cherche toutes les 10 s tant qu'elle n'est pas
+// prête. La bibliothèque n'est initialisée que si la puce répond déjà sur le bus.
+void compassRetry() {
+  static unsigned long lastTry = 0;
+  if (compassReady || millis() - lastTry < 10000UL) return;
+  lastTry = millis();
+  Wire.beginTransmission(COMPASS_I2C_ADDR);
+  if (Wire.endTransmission() != 0) return;
+  compassSetup();
+  Serial.println(compassReady ? "[BOUSSOLE] MMC5603 branchée et prête"
+                               : "[BOUSSOLE] MMC5603 répond mais ne démarre pas");
+}
+
 void readCompass() {
   // Sans boussole détectée au démarrage, la bibliothèque n'est pas initialisée : la lire quand
   // même provoquait un plantage (LoadProhibited) dès le premier tour de boucle.
@@ -1668,6 +1681,7 @@ void loop() {
   // Lecture position GPS + cap boussole
   readGPS();
   gpsWatchdog();
+  compassRetry();
   readCompass();
 
   // Boucle robot
