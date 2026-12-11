@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>AquaBot Vandaele — Curage Autonome 2026</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="css/style.css?v=166">
+  <link rel="stylesheet" href="css/style.css?v=167">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
   <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" crossorigin=""/>
 </head>
@@ -26,7 +26,7 @@
         <span class="logo-title">AquaBot <span class="logo-company">Vandaele</span></span>
         <!-- Numéro de version — à incrémenter de 1 à chaque push vers main (voir CLAUDE.md),
              pour que l'utilisateur voie en un coup d'œil si son appareil a la dernière version. -->
-        <span class="logo-version" id="appVersion">v166</span>
+        <span class="logo-version" id="appVersion">v167</span>
       </div>
     </div>
     <div class="header-status">
@@ -232,26 +232,37 @@
 
               <div class="popover-sep"></div>
 
-              <div class="rail-label">Mode</div>
               <div class="hero-mode-toggle">
                 <button id="modeSimBtn"  class="mode-toggle-btn"        onclick="setRobotMode('simulation')">⚙ Simulation</button>
                 <button id="modeRealBtn" class="mode-toggle-btn active" onclick="setRobotMode('real')">📡 Robot réel</button>
               </div>
-              <select id="selRobotPicker" class="robot-picker-select" style="display:none" title="Choisir quel robot allouer"></select>
-              <button class="btn btn-secondary btn-sm" id="btnAssignRobot" onclick="assignRobotToPond()"
-                      style="width:100%;margin-top:6px" title="Alloue le robot à cet étang sans démarrer de chantier — pour le positionner/tester manuellement">
-                📍 Allouer le robot ici
-              </button>
-              <button class="btn btn-secondary btn-sm" id="btnManualMode" onclick="openManualMode()"
-                      style="width:100%;margin-top:6px" title="Pilotage direct fonction par fonction (déplacement, pompe, malaxeur, vérins) — pour tester le robot sur le terrain">
-                🕹 Mode manuel
-              </button>
-              <div class="robot-presence" id="robotPresence">
-                <div class="robot-presence-dot robot-presence-unknown" id="robotPresenceDot"></div>
-                <span id="robotPresenceLabel">Recherche du robot…</span>
+
+              <!-- Robot réel uniquement (masqué en simulation, voir setRobotMode) -->
+              <div class="ctrl-real-section" id="ctrlRealSection">
+                <div class="robot-presence" id="robotPresence">
+                  <div class="robot-presence-dot robot-presence-unknown" id="robotPresenceDot"></div>
+                  <span id="robotPresenceLabel">Recherche du robot…</span>
+                </div>
+                <select id="selRobotPicker" class="robot-picker-select" style="display:none" title="Choisir quel robot allouer"></select>
+                <div class="ctrl-btn-row">
+                  <button class="btn btn-secondary btn-sm" id="btnAssignRobot" onclick="assignRobotToPond()"
+                          title="Alloue le robot à cet étang sans démarrer de chantier — pour le positionner/tester manuellement">
+                    📍 Allouer ici
+                  </button>
+                  <button class="btn btn-secondary btn-sm" id="btnManualMode" onclick="openManualMode()"
+                          title="Pilotage direct fonction par fonction (déplacement, pompe, malaxeur, vérins) — pour tester le robot sur le terrain">
+                    🕹 Manuel
+                  </button>
+                </div>
+                <!-- Détails GPS/capteurs : déjà dans le panneau Robot de la carte, donc repliés ici -->
+                <button class="ctrl-details-toggle" id="ctrlDetailsToggle" onclick="toggleCtrlRobotDetails()" aria-expanded="false">
+                  <span class="ctrl-details-chevron">▸</span> Détails du robot
+                </button>
+                <div class="robot-presence-details" id="robotPresenceDetails"></div>
               </div>
-              <div class="robot-presence-details" id="robotPresenceDetails"></div>
-              <div id="speedControlCard">
+
+              <!-- Simulation uniquement -->
+              <div id="speedControlCard" class="ctrl-sim-section">
                 <div class="speed-control rail-speed">
                   <div class="speed-header">
                     <svg viewBox="0 0 20 20" fill="currentColor" style="width:12px;height:12px"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-8.707l-3-3a1 1 0 00-1.414 1.414L10.586 9H7a1 1 0 100 2h3.586l-1.293 1.293a1 1 0 101.414 1.414l3-3a1 1 0 000-1.414z" clip-rule="evenodd"/></svg>
@@ -1154,6 +1165,6 @@
     window.db = firebase.firestore();
   } catch(e) { console.warn("Firebase init failed:", e.message); }
 </script>
-<script src="js/app.js?v=166"></script>
+<script src="js/app.js?v=167"></script>
 </body>
 </html>

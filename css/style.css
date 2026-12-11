@@ -477,7 +477,23 @@ svg { display: block; }
   flex-direction: column; gap: 8px;
 }
 .popover.open { display: flex; }
-.control-popover { width: 220px; padding: 12px; }
+.control-popover { width: 220px; padding: 12px; max-height: calc(100vh - 150px); max-height: calc(100dvh - 150px); overflow-y: auto; }
+/* Sections propres à chaque mode — seule celle du mode actif est affichée (voir setRobotMode) */
+.control-popover.mode-sim  .ctrl-real-section,
+.control-popover.mode-real .ctrl-sim-section { display: none; }
+.ctrl-real-section { display: flex; flex-direction: column; gap: 6px; }
+.ctrl-real-section .robot-presence { margin-top: 0; }
+.ctrl-btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ctrl-btn-row .btn { justify-content: center; padding-left: 4px; padding-right: 4px; white-space: nowrap; }
+.ctrl-details-toggle {
+  display: flex; align-items: center; gap: 6px; width: 100%;
+  background: none; border: none; padding: 4px 0; cursor: pointer;
+  font-size: 11px; font-weight: 600; color: var(--text-2); text-align: left;
+}
+.ctrl-details-toggle:hover { color: var(--text-1); }
+.ctrl-details-chevron { display: inline-block; transition: transform 0.15s; }
+.control-popover.details-open .ctrl-details-chevron { transform: rotate(90deg); }
+.control-popover:not(.details-open) #robotPresenceDetails { display: none; }
 .map-options-popover { width: 220px; padding: 10px; }
 /* Popovers Sélection/Propulsion/Progression — même mécanique que les autres, juste plus
    de contenu à l'intérieur, donc plus larges et défilables plutôt que le grand tiroir

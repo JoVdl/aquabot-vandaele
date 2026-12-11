@@ -620,8 +620,10 @@ function setRobotMode(mode) {
   const isReal = mode === 'real';
   document.getElementById('modeSimBtn')?.classList.toggle('active', !isReal);
   document.getElementById('modeRealBtn')?.classList.toggle('active',  isReal);
-  const speedCard = document.getElementById('speedControlCard');
-  if (speedCard) speedCard.style.opacity = isReal ? '0.4' : '1';
+  // Panneau de contrôle : on n'affiche que ce qui sert au mode choisi (vitesse en simulation,
+  // présence/allocation/pilotage manuel en réel) — il dépassait l'écran sur mobile.
+  document.getElementById('controlPopover')?.classList.toggle('mode-real', isReal);
+  document.getElementById('controlPopover')?.classList.toggle('mode-sim', !isReal);
   setText('ledLabel', isReal ? 'Robot réel' : 'Simulation');
 
   if (isReal && state.pond) {
@@ -632,6 +634,17 @@ function setRobotMode(mode) {
   }
   updateButtonStates();
   updateRobotPresenceUI(); // (dis)paraît/réapparaît le marqueur réel immédiatement, voir plus haut
+}
+
+// Détails GPS/capteurs du robot dans le panneau de contrôle : repliés par défaut (déjà visibles
+// dans le panneau Robot flottant de la carte), choix mémorisé sur l'appareil.
+function toggleCtrlRobotDetails(force) {
+  const pop = document.getElementById('controlPopover');
+  if (!pop) return;
+  const open = typeof force === 'boolean' ? force : !pop.classList.contains('details-open');
+  pop.classList.toggle('details-open', open);
+  document.getElementById('ctrlDetailsToggle')?.setAttribute('aria-expanded', String(open));
+  try { localStorage.setItem('aquabot_ctrl_details_open', open ? '1' : '0'); } catch {}
 }
 
 // Envoyer une commande vers le robot via Firestore
@@ -10079,6 +10092,7 @@ function init() {
 
   // Aligne boutons et libellés sur le mode par défaut (Robot réel).
   setRobotMode(state.robotMode);
+  try { toggleCtrlRobotDetails(localStorage.getItem('aquabot_ctrl_details_open') === '1'); } catch {}
 
   // Save on unload
   window.addEventListener('beforeunload', saveWork);
