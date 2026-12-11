@@ -59,7 +59,21 @@ Adafruit_SSD1306 oled(128, 64, &Wire, -1);
 bool   oledOk           = false;
 String currentPondId    = "-";  // étang visé par la dernière commande reçue (voir pollCommands)
 String currentPondName  = "-";  // nom lisible du même étang, pour l'écran (voir pollCommands)
-bool   gpsDetected      = false; // vrai si gps.begin() a réussi au démarrage (voir setup())
+bool   gpsDetected      = false; // vrai si gps.begin() a réussi (au démarrage ou à une relance, voir gpsWatchdog)
+
+// ── Surveillance de la liaison GPS ────────────────────────────────────
+// Le ZED-F9P envoie une position (UBX-NAV-PVT) plusieurs fois par seconde, même sans fix.
+// Si plus rien n'arrive pendant GPS_SILENT_MS, la liaison I2C est bloquée : on relance le GPS,
+// en alternant lecture automatique et interrogation explicite (voir gpsWatchdog).
+// Défini ici et pas dans config.h : ce fichier est recopié seul, config.h reste celui du PC.
+#ifndef GPS_SILENT_MS
+#define GPS_SILENT_MS 20000UL
+#endif
+unsigned long lastPvtMs       = 0;     // dernière position reçue du GPS (0 = jamais)
+unsigned long gpsPvtCount     = 0;     // nombre de positions reçues depuis le démarrage
+unsigned long lastGpsReinitMs = 0;
+int           gpsReinits      = 0;
+bool          gpsPolling      = false; // vrai = interrogation explicite au lieu du PVT automatique
 
 // ── NTRIP ─────────────────────────────────────────────────────────────
 WiFiClient ntripClient;
@@ -651,8 +665,62 @@ bool ntripReceiving() {
 // ─────────────────────────────────────────────────────────────────────
 // GPS
 // ─────────────────────────────────────────────────────────────────────
+// Liste les adresses qui répondent sur le bus I2C (GPS 0x42, écran 0x3C, boussole 0x30).
+void i2cScan() {
+  String found = "";
+  for (uint8_t a = 1; a < 127; a++) {
+    Wire.beginTransmission(a);
+    if (Wire.endTransmission() == 0) {
+      char buf[8];
+      snprintf(buf, sizeof(buf), " 0x%02X", a);
+      found += buf;
+    }
+  }
+  Serial.println("[I2C] Appareils qui répondent :" + (found.length() ? found : String(" aucun")));
+}
+
+// (Ré)initialise le GPS. Chaque étape est vérifiée et affichée, pour savoir laquelle échoue.
+bool gpsConfigure() {
+  if (!gps.begin()) {
+    Serial.println("[GPS] ZED-F9P non détecté — vérifier câblage I2C");
+    return false;
+  }
+  bool okOut  = gps.setI2COutput(COM_TYPE_UBX);
+  bool okRate = gps.setNavigationFrequency(GPS_FREQ);
+  bool okAuto = gps.setAutoPVT(!gpsPolling);
+  Serial.println(String("[GPS] ZED-F9P OK — sortie UBX ") + (okOut ? "ok" : "ECHEC")
+                 + ", " + String(GPS_FREQ) + " Hz " + (okRate ? "ok" : "ECHEC")
+                 + ", mode " + (gpsPolling ? "interrogation " : "PVT auto ") + (okAuto ? "ok" : "ECHEC"));
+  return true;
+}
+
+// Relance le GPS s'il ne donne plus aucune position (voir GPS_SILENT_MS), ou s'il n'avait pas
+// été détecté au démarrage — avant, il fallait redémarrer tout le robot.
+void gpsWatchdog() {
+  unsigned long now = millis();
+  unsigned long since = lastPvtMs ? now - lastPvtMs : now;
+  if (since < GPS_SILENT_MS || now - lastGpsReinitMs < GPS_SILENT_MS) return;
+  lastGpsReinitMs = now;
+  gpsReinits++;
+  if (gpsDetected && gpsReinits >= 2) gpsPolling = !gpsPolling; // essaie l'autre mode de lecture
+  Serial.println("[GPS] Aucune position reçue depuis " + String(since / 1000) + " s — relance n°"
+                 + String(gpsReinits) + (gpsPolling ? " (mode interrogation)" : " (mode PVT auto)"));
+  i2cScan();
+  gpsDetected = gpsConfigure();
+}
+
 void readGPS() {
-  if (!gps.getPVT(100)) return;
+  if (!gpsDetected) return;
+  // En mode interrogation, chaque getPVT() envoie une demande et attend la réponse : pas plus
+  // de 4 fois par seconde pour ne pas ralentir la boucle.
+  static unsigned long lastPoll = 0;
+  if (gpsPolling) {
+    if (millis() - lastPoll < 250) return;
+    lastPoll = millis();
+  }
+  if (!gps.getPVT(gpsPolling ? 250 : 100)) return;
+  lastPvtMs = millis();
+  gpsPvtCount++;
   fixType     = gps.getFixType();
   carrierType = gps.getCarrierSolutionType(); // 0=no RTK, 1=float, 2=fixed
   gpsLat      = gps.getLatitude()  * 1e-7;
@@ -1257,6 +1325,10 @@ void sendTelemetry() {
     "\"targetsSource\":"    + fsS(targetsSourceStr())    + ","
     "\"pondId\":"        + fsS(currentPondId) + ","
     "\"gpsDetected\":"   + fsB(gpsDetected)   + ","
+    // Liaison GPS : âge de la dernière position reçue (-1 = jamais), relances, mode de lecture
+    "\"gpsPvtAge\":"     + fsI(lastPvtMs ? (int)((millis() - lastPvtMs) / 1000) : -1) + ","
+    "\"gpsReinits\":"    + fsI(gpsReinits)    + ","
+    "\"gpsPolling\":"    + fsB(gpsPolling)    + ","
     "\"compassReady\":"  + fsB(compassReady)  + ","
     // Diagnostic de liaison réseau — pour voir depuis l'app à quel point d'accès le robot est
     // réellement connecté (utile pour vérifier un routeur 4G fraîchement configuré sans avoir à
@@ -1549,17 +1621,9 @@ void setup() {
 
   // GPS ZED-F9P + boussole (bus I2C partagé)
   Wire.begin(GPS_SDA, GPS_SCL);
+  i2cScan();
   oledSetup();
-  if (!gps.begin()) {
-    Serial.println("[GPS] ZED-F9P non détecté — vérifier câblage I2C");
-    gpsDetected = false;
-  } else {
-    gpsDetected = true;
-    gps.setI2COutput(COM_TYPE_UBX);
-    gps.setNavigationFrequency(GPS_FREQ);
-    gps.setAutoPVT(true);
-    Serial.println("[GPS] ZED-F9P OK — " + String(GPS_FREQ) + "Hz");
-  }
+  gpsDetected = gpsConfigure();
   compassSetup();
   Serial.println(compassReady ? "[BOUSSOLE] MMC5603 prête"
                                : "[BOUSSOLE] MMC5603 non détectée — vérifier câblage I2C");
@@ -1582,7 +1646,7 @@ void loop() {
   // Pouls de la boucle — pour vérifier qu'elle tourne à la vitesse attendue et repérer un
   // éventuel blocage long dans une des étapes ci-dessous (GPS/boussole/NTRIP notamment).
   static unsigned long lastHeartbeat = 0;
-  if (now - lastHeartbeat >= 1000) {
+  if (now - lastHeartbeat >= 10000) {
     lastHeartbeat = now;
     Serial.println("[LOOP] t=" + String(now) + " dt=" + String(dt, 3));
   }
@@ -1593,7 +1657,9 @@ void loop() {
     const char* f = carrierType == 2 ? "RTK fixé" : carrierType == 1 ? "RTK flottant" : fixType >= 3 ? "GPS 3D" : "pas de fix";
     Serial.println("[GPS] " + String(f) + " — " + String(gpsSIV) + " satellites"
                    + (fixType >= 3 ? String(" — précision ") + String(gpsAccuracy, 3) + " m — " + String(gpsLat, 8) + ", " + String(gpsLng, 8)
-                                  : String("")));
+                                  : String(""))
+                   + " — positions reçues : " + String(gpsPvtCount)
+                   + (lastPvtMs ? String(" (dernière il y a ") + String((now - lastPvtMs) / 1000) + " s)" : String(" (aucune)")));
   }
 
   // Corrections RTK → GPS
@@ -1601,6 +1667,7 @@ void loop() {
 
   // Lecture position GPS + cap boussole
   readGPS();
+  gpsWatchdog();
   readCompass();
 
   // Boucle robot

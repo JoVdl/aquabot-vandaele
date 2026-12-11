@@ -1156,7 +1156,10 @@ function gpsStatusHTML(t) {
   const lv = GPS_LEVELS[level];
   const acc = level > 0 ? formatGpsAccuracy(t.accuracy) : null;
   const sats = Number.isFinite(t.satellites) ? `${t.satellites} sat.` : '';
-  const head = !t.gpsDetected ? 'GPS non détecté' : lv.label;
+  // GPS détecté mais plus aucune position reçue (firmware récent : gpsPvtAge, -1 = jamais) :
+  // liaison I2C bloquée, le robot relance le GPS tout seul (voir gpsWatchdog côté firmware).
+  const silent = t.gpsDetected && Number.isFinite(t.gpsPvtAge) && (t.gpsPvtAge < 0 || t.gpsPvtAge > 5);
+  const head = !t.gpsDetected ? 'GPS non détecté' : silent ? 'GPS muet' : lv.label;
   // Libellés courts (widget étroit) ; le nom complet est dans l'infobulle.
   const steps = [
     { label: 'Position', title: 'Position GPS (3D)',      done: level >= 1 },
@@ -1165,7 +1168,8 @@ function gpsStatusHTML(t) {
     { label: 'Fixé',     title: 'RTK fixé (centimètre)',  done: level >= 3 },
   ];
   let hint;
-  if (!t.gpsDetected)       hint = 'Vérifier le câblage de la carte GPS';
+  if (!t.gpsDetected)       hint = 'Vérifier le câblage de la carte GPS' + (t.gpsReinits ? ` — nouvel essai automatique (n° ${t.gpsReinits})` : '');
+  else if (silent)          hint = `Le GPS ne transmet plus sa position (${t.gpsPvtAge < 0 ? 'rien reçu depuis le démarrage' : `depuis ${t.gpsPvtAge} s`}) — relance automatique${t.gpsReinits ? ` n° ${t.gpsReinits}` : ''}${t.gpsPolling ? ', mode interrogation' : ''}`;
   else if (level === 0)     hint = 'Antenne dehors, ciel dégagé — la position arrive en 1 à 5 min';
   else if (level === 3)     hint = 'Précision centimétrique';
   else if (!t.ntripOk)      hint = 'En attente des corrections RTK';
