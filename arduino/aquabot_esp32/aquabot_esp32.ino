@@ -40,6 +40,7 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 #include <Wire.h>
+#include <Preferences.h>
 #include <math.h>
 #include <vector>
 #include "config.h"
@@ -403,6 +404,100 @@ void compassRetry() {
                                : "[BOUSSOLE] MMC5603 répond mais ne démarre pas");
 }
 
+// ── Étalonnage de la boussole ─────────────────────────────────────────
+// Le métal proche (ESP32, batterie, vis, moteurs) ajoute un champ fixe qui décale le cercle des
+// mesures : sans correction, certaines directions ne sont jamais atteintes (le cap « revient en
+// arrière »). Pendant l'étalonnage, on fait faire 2 tours lents à plat ; on retient les extrêmes
+// en X et Y, dont on tire le décalage (fer dur) et une mise à l'échelle par axe (fer doux
+// simplifié). Résultat gardé dans la mémoire de l'ESP32 (Preferences), donc conservé à
+// l'extinction. Commandes : compass_cal_start / compass_cal_stop / compass_invert.
+#define COMPASS_CAL_SECTORS   12        // secteurs de 30° à couvrir pendant les tours
+#define COMPASS_CAL_MIN_MS    15000UL   // durée minimale
+#define COMPASS_CAL_MAX_MS    90000UL   // abandon au-delà
+#define COMPASS_CAL_MIN_SPAN  10.0f     // µT — écart min/max minimal par axe (sinon pas tourné)
+enum CompassCalState { CAL_IDLE, CAL_RUNNING, CAL_DONE, CAL_FAILED };
+CompassCalState compassCalState = CAL_IDLE;
+unsigned long compassCalStartMs = 0;
+float calMinX, calMaxX, calMinY, calMaxY;
+uint16_t calSectors = 0;
+bool  compassCalibrated = false;
+bool  compassInverted   = false;
+float compassOffX = 0, compassOffY = 0, compassSclX = 1, compassSclY = 1;
+float compassFieldUT = 0;   // intensité horizontale mesurée (≈ 20 µT attendus en France)
+Preferences compassPrefs;
+
+void compassLoadCalibration() {
+  compassPrefs.begin("compass", true);
+  compassCalibrated = compassPrefs.getBool("ok", false);
+  compassInverted   = compassPrefs.getBool("inv", false);
+  compassOffX = compassPrefs.getFloat("offX", 0);
+  compassOffY = compassPrefs.getFloat("offY", 0);
+  compassSclX = compassPrefs.getFloat("sclX", 1);
+  compassSclY = compassPrefs.getFloat("sclY", 1);
+  compassPrefs.end();
+  Serial.println(String("[BOUSSOLE] Étalonnage ") + (compassCalibrated ? "chargé" : "absent — à faire depuis l'appli")
+                 + (compassInverted ? ", sens inversé" : ""));
+}
+
+void compassSaveCalibration() {
+  compassPrefs.begin("compass", false);
+  compassPrefs.putBool("ok", compassCalibrated);
+  compassPrefs.putBool("inv", compassInverted);
+  compassPrefs.putFloat("offX", compassOffX);
+  compassPrefs.putFloat("offY", compassOffY);
+  compassPrefs.putFloat("sclX", compassSclX);
+  compassPrefs.putFloat("sclY", compassSclY);
+  compassPrefs.end();
+}
+
+void compassCalStart() {
+  compassCalState   = CAL_RUNNING;
+  compassCalStartMs = millis();
+  calMinX = calMinY =  1e9;
+  calMaxX = calMaxY = -1e9;
+  calSectors = 0;
+  Serial.println("[BOUSSOLE] Étalonnage démarré — faire 2 tours lents, à plat");
+}
+
+int compassCalCoveragePct() {
+  int n = 0;
+  for (int i = 0; i < COMPASS_CAL_SECTORS; i++) if (calSectors & (1 << i)) n++;
+  return n * 100 / COMPASS_CAL_SECTORS;
+}
+
+void compassCalFinish() {
+  float spanX = calMaxX - calMinX, spanY = calMaxY - calMinY;
+  if (compassCalCoveragePct() < 80 || spanX < COMPASS_CAL_MIN_SPAN || spanY < COMPASS_CAL_MIN_SPAN) {
+    compassCalState = CAL_FAILED;
+    Serial.println("[BOUSSOLE] Étalonnage raté — tour incomplet (" + String(compassCalCoveragePct()) + " %)");
+    return;
+  }
+  compassOffX = (calMaxX + calMinX) / 2;
+  compassOffY = (calMaxY + calMinY) / 2;
+  float avg = (spanX + spanY) / 2;
+  compassSclX = avg / spanX;
+  compassSclY = avg / spanY;
+  compassCalibrated = true;
+  compassCalState = CAL_DONE;
+  compassSaveCalibration();
+  Serial.println("[BOUSSOLE] Étalonnage OK — décalage X " + String(compassOffX, 1) + " µT, Y " + String(compassOffY, 1)
+                 + " µT ; échelle X " + String(compassSclX, 2) + ", Y " + String(compassSclY, 2));
+}
+
+void compassCalUpdate(float x, float y) {
+  calMinX = min(calMinX, x); calMaxX = max(calMaxX, x);
+  calMinY = min(calMinY, y); calMaxY = max(calMaxY, y);
+  // Secteur couvert, autour du centre estimé jusqu'ici (s'affine au fil du tour)
+  if (calMaxX - calMinX > 2 && calMaxY - calMinY > 2) {
+    float a = atan2f(y - (calMaxY + calMinY) / 2, x - (calMaxX + calMinX) / 2) * 180.0f / PI + 180.0f;
+    int sector = constrain((int)(a / (360.0f / COMPASS_CAL_SECTORS)), 0, COMPASS_CAL_SECTORS - 1);
+    calSectors |= (1 << sector);
+  }
+  unsigned long el = millis() - compassCalStartMs;
+  if (el >= COMPASS_CAL_MIN_MS && compassCalCoveragePct() >= 100) compassCalFinish();
+  else if (el >= COMPASS_CAL_MAX_MS) compassCalFinish();
+}
+
 void readCompass() {
   // Sans boussole détectée au démarrage, la bibliothèque n'est pas initialisée : la lire quand
   // même provoquait un plantage (LoadProhibited) dès le premier tour de boucle.
@@ -412,10 +507,19 @@ void readCompass() {
   }
   sensors_event_t event;
   compass.getEvent(&event);
-  float heading = atan2f(event.magnetic.y, event.magnetic.x) * 180.0f / PI + COMPASS_DECLINATION;
+  float mx = event.magnetic.x, my = event.magnetic.y;
+  if (compassCalState == CAL_RUNNING) compassCalUpdate(mx, my);
+  if (compassCalibrated) {
+    mx = (mx - compassOffX) * compassSclX;
+    my = (my - compassOffY) * compassSclY;
+  }
+  if (compassInverted) my = -my;
+  compassFieldUT = sqrtf(mx * mx + my * my);
+  float heading = atan2f(my, mx) * 180.0f / PI + COMPASS_DECLINATION;
   // Recoupement : au-dessus d'une vitesse suffisante, le cap GPS (déplacement
   // réel) est plus fiable que la boussole (bruit magnétique, métal embarqué).
-  if (gpsValid && gpsSpeed > COMPASS_GPS_SPEED_MIN) heading = gpsHeading;
+  // Jamais pendant l'étalonnage : on veut voir ce que mesure la boussole elle-même.
+  if (compassCalState != CAL_RUNNING && gpsValid && gpsSpeed > COMPASS_GPS_SPEED_MIN) heading = gpsHeading;
   while (heading < 0)    heading += 360;
   while (heading >= 360) heading -= 360;
   currentHeading = heading;
@@ -1157,6 +1261,21 @@ void pollCommands() {
     resetRobotJob();
   }
 
+  // ── BOUSSOLE : étalonnage / sens ─────────────────────────────────
+  // Uniquement robot à l'arrêt : pendant l'étalonnage, le cap n'est pas fiable.
+  else if (cmd == "compass_cal_start" && compassReady
+           && (robotState == STATE_IDLE || robotState == STATE_DONE) && bathyState == BATHY_IDLE) {
+    compassCalStart();
+  }
+  else if (cmd == "compass_cal_stop" && compassCalState == CAL_RUNNING) {
+    compassCalFinish();
+  }
+  else if (cmd == "compass_invert") {
+    compassInverted = !compassInverted;
+    compassSaveCalibration();
+    Serial.println(String("[BOUSSOLE] Sens ") + (compassInverted ? "inversé" : "normal"));
+  }
+
   // ── ASSIGN ────────────────────────────────────────────────────────
   // Alloue le robot à cet étang sans rien démarrer (positionnement manuel, tests, réglages) —
   // contrairement à "start", aucune précondition sur l'état courant : on doit pouvoir réaffecter
@@ -1343,6 +1462,13 @@ void sendTelemetry() {
     "\"gpsReinits\":"    + fsI(gpsReinits)    + ","
     "\"gpsPolling\":"    + fsB(gpsPolling)    + ","
     "\"compassReady\":"  + fsB(compassReady)  + ","
+    // Étalonnage boussole (voir compassCalUpdate) : état, couverture du tour, intensité mesurée
+    "\"compassCal\":"        + fsS(compassCalState == CAL_RUNNING ? "running" : compassCalState == CAL_DONE ? "done"
+                                    : compassCalState == CAL_FAILED ? "failed" : "idle") + ","
+    "\"compassCalPct\":"     + fsI(compassCalState == CAL_RUNNING ? compassCalCoveragePct() : 0) + ","
+    "\"compassCalibrated\":" + fsB(compassCalibrated) + ","
+    "\"compassInverted\":"   + fsB(compassInverted)   + ","
+    "\"compassField\":"      + fsD(compassFieldUT)    + ","
     // Diagnostic de liaison réseau — pour voir depuis l'app à quel point d'accès le robot est
     // réellement connecté (utile pour vérifier un routeur 4G fraîchement configuré sans avoir à
     // rouvrir le moniteur série), voir robotPresenceDetailsHTML() dans js/app.js.
@@ -1638,6 +1764,7 @@ void setup() {
   oledSetup();
   gpsDetected = gpsConfigure();
   compassSetup();
+  compassLoadCalibration();
   Serial.println(compassReady ? "[BOUSSOLE] MMC5603 prête"
                                : "[BOUSSOLE] MMC5603 non détectée — vérifier câblage I2C");
 

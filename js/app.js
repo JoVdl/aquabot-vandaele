@@ -1314,7 +1314,18 @@ function _updateCompassCard(fresh, t, robotName) {
   } else {
     meta = 'Mesuré par la boussole';
   }
+  if (Number.isFinite(t.compassField) && t.compassField > 0 && t.compassCal !== 'running') {
+    const f = t.compassField;
+    // Composante horizontale du champ terrestre ≈ 20 µT en France : très loin de ça, la
+    // boussole est perturbée (métal, aimant, moteur) ou pas encore étalonnée.
+    meta += ` · champ ${Math.round(f)} µT${(f < 10 || f > 40) ? ' (perturbé)' : ''}`;
+  }
   setText('compassMeta', meta);
+  const actions = document.getElementById('compassActions');
+  if (actions) {
+    const html = fresh ? compassCalControlsHTML(t) : '';
+    if (actions.innerHTML !== html) actions.innerHTML = html;
+  }
 
   if (_compassAngle === null) _compassAngle = h;
   else _compassAngle += ((h - _compassAngle) % 360 + 540) % 360 - 180;
@@ -1373,6 +1384,53 @@ function _rpRow(label, value) {
 
 // Panneau Robot : état en pastille, bloc GPS/RTK coloré, puis lignes libellé/valeur — seulement ce
 // qui apporte une information (pas de « 0 Wh » ni de « malaxeur à l'arrêt » quand rien ne tourne).
+// ── Étalonnage / sens de la boussole ─────────────────────────────────────────
+// Commandes envoyées au robot suivi (même document que sendRobotCommand), sans exiger d'étang
+// ouvert : l'étalonnage se fait souvent à l'atelier. Voir compassCalStart() côté firmware.
+function sendCompassCommand(cmd) {
+  if (!USE_CLOUD) { showToast('Disponible uniquement avec le robot réel', 'error'); return; }
+  const t = _robotPresenceData;
+  const fresh = _robotLastSeenAt && (Date.now() - _robotLastSeenAt) < ROBOT_STALE_MS;
+  if (!t || !fresh) { showToast('Robot hors ligne', 'error'); return; }
+  if (cmd === 'compass_cal_start' && !t.compassReady) { showToast('Boussole non détectée sur le robot', 'error'); return; }
+  if (cmd === 'compass_cal_start' && !['stopped', 'idle', 'done', undefined].includes(t.robotState)) {
+    showToast('Arrêtez le robot avant d\'étalonner la boussole', 'error'); return;
+  }
+  const doc = { command: cmd, timestamp: Date.now() };
+  if (state.pond) { doc.pondId = state.pond.id; doc.pondName = state.pond.name || ''; }
+  window.db.collection('aquabot_commands').doc(_presenceRobotId || getActiveRobotId()).set(doc)
+    .catch(e => reportFirestoreError(e, 'Robot command error'));
+  showToast({
+    compass_cal_start: 'Étalonnage lancé : faites 2 tours lents, à plat',
+    compass_cal_stop:  'Fin de l\'étalonnage demandée',
+    compass_invert:    'Sens de la boussole inversé',
+  }[cmd] || 'Commande envoyée', 'success');
+}
+
+// Boutons + état de l'étalonnage, communs au panneau Robot de la carte et à l'onglet Robot.
+function compassCalControlsHTML(t) {
+  if (!t || !t.compassReady || t.compassCal === undefined) return '';
+  if (t.compassCal === 'running') {
+    const pct = Math.max(0, Math.min(100, t.compassCalPct || 0));
+    return `<div class="cc-run">
+      <div class="cc-run-txt">Tournez lentement, à plat… <b>${pct} %</b></div>
+      <div class="cc-bar"><i style="width:${pct}%"></i></div>
+      <button class="cc-btn" onclick="sendCompassCommand('compass_cal_stop')">Terminer</button>
+    </div>`;
+  }
+  let status;
+  if (t.compassCal === 'failed')    status = '<span class="cc-chip ko">Étalonnage raté : tour incomplet</span>';
+  else if (t.compassCalibrated)     status = '<span class="cc-chip ok">Étalonnée</span>';
+  else                              status = '<span class="cc-chip warn">Pas étalonnée</span>';
+  return `<div class="cc-row">
+    ${status}
+    <span class="cc-actions">
+      <button class="cc-btn" onclick="sendCompassCommand('compass_cal_start')" title="2 tours lents à plat pour corriger les perturbations du métal proche">Étalonner</button>
+      <button class="cc-btn cc-btn-ghost" onclick="sendCompassCommand('compass_invert')" title="Si le cap tourne dans le mauvais sens">⇄ Sens</button>
+    </span>
+  </div>`;
+}
+
 // Boussole compacte du panneau Robot de la carte : petite rose (Nord en haut, comme la carte),
 // silhouette du robot tournée selon le cap, et le cap en degrés + direction en clair.
 function compassMiniHTML(t) {
@@ -1403,7 +1461,7 @@ function compassMiniHTML(t) {
       <div class="rp-compass-dir">${lbl.short} · ${lbl.long}</div>
       ${t.compassReady === false ? '<div class="rp-sub">cap GPS (pas de boussole)</div>' : ''}
     </div>
-  </div>`;
+  </div>${compassCalControlsHTML(t)}`;
 }
 
 function robotPresenceDetailsHTML(t) {
