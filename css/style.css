@@ -593,6 +593,14 @@ svg { display: block; }
 .section-widget.collapsed .section-widget-header { border-bottom: none; }
 .section-widget.collapsed .section-widget-body { display: none; }
 .section-widget-body { padding: 8px; }
+/* Widgets plus hauts que la carte (panneau Robot sur mobile notamment) : le contenu défile à
+   l'intérieur, l'en-tête reste visible. overscroll-behavior évite d'entraîner la page/la carte. */
+.section-widget:not(.collapsed) { display: flex; flex-direction: column; max-height: calc(100% - 20px); }
+.section-widget-header { flex-shrink: 0; }
+.section-widget-body {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch; touch-action: pan-y;
+}
 
 /* Bandeau "pompage en cours" — visible uniquement pendant la phase de pompage d'une
    mini-cycle, avec le décompte en secondes pour situer où on en est dans le cycle. */
