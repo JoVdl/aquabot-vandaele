@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>AquaBot Vandaele — Curage Autonome 2026</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="css/style.css?v=165">
+  <link rel="stylesheet" href="css/style.css?v=166">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
   <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" crossorigin=""/>
 </head>
@@ -26,7 +26,7 @@
         <span class="logo-title">AquaBot <span class="logo-company">Vandaele</span></span>
         <!-- Numéro de version — à incrémenter de 1 à chaque push vers main (voir CLAUDE.md),
              pour que l'utilisateur voie en un coup d'œil si son appareil a la dernière version. -->
-        <span class="logo-version" id="appVersion">v165</span>
+        <span class="logo-version" id="appVersion">v166</span>
       </div>
     </div>
     <div class="header-status">
@@ -901,6 +901,31 @@
           <button class="btn btn-accent btn-sm" onclick="addRobot()">+ Ajouter un robot</button>
         </div>
       </div>
+      <div class="card robot-compass-card">
+        <div class="card-header">
+          <span>🧭 Boussole <span id="compassRobotName" class="robot-recap-robot-name"></span></span>
+          <span class="compass-status" id="compassStatus">—</span>
+        </div>
+        <div class="compass-body">
+          <div class="compass-dial" id="compassDial">
+            <svg class="compass-rose" id="compassRose" viewBox="0 0 240 240" aria-hidden="true"></svg>
+            <svg class="compass-boat" id="compassBoat" viewBox="0 0 240 240" aria-hidden="true">
+              <polygon points="111,0.5 129,0.5 120,13" class="compass-boat-mark"/>
+              <g transform="translate(120 120) scale(0.8) translate(-120 -120)">
+              <path d="M120 62 C132 74 136 92 136 112 L136 160 Q136 170 126 170 L114 170 Q104 170 104 160 L104 112 C104 92 108 74 120 62 Z" class="compass-boat-hull"/>
+              <circle cx="120" cy="128" r="7" class="compass-boat-pump"/>
+              </g>
+            </svg>
+          </div>
+          <div class="compass-readout">
+            <div class="compass-deg"><span id="compassDeg">—</span><span class="compass-deg-unit">°</span></div>
+            <div class="compass-dir" id="compassDir">—</div>
+            <div class="compass-meta" id="compassMeta">En attente du robot</div>
+            <p class="compass-hint">Cap de l'avant du robot, 0° = Nord, dans le sens des aiguilles d'une montre. Tant que la boussole n'est pas étalonnée une fois montée dans le robot, la valeur peut être décalée de plusieurs dizaines de degrés.</p>
+          </div>
+        </div>
+      </div>
+
       <div class="energy-layout">
         <div class="energy-grid robot-grid">
 
@@ -1129,6 +1154,6 @@
     window.db = firebase.firestore();
   } catch(e) { console.warn("Firebase init failed:", e.message); }
 </script>
-<script src="js/app.js?v=165"></script>
+<script src="js/app.js?v=166"></script>
 </body>
 </html>

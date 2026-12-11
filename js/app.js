@@ -1199,6 +1199,98 @@ function updateRobotPresenceUI() {
   }
 
   _updateRobotRealGhostMarker(fresh, t);
+  _updateCompassCard(fresh, t, robotName);
+}
+
+// ── Boussole détaillée (onglet Robot) ────────────────────────────────────────
+// Rose fixe (Nord en haut, comme la carte) et silhouette du robot qui tourne selon le cap reçu
+// en télémétrie. Rafraîchie par updateRobotPresenceUI (chaque message + tick d'1 s).
+const COMPASS_POINTS_16 = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSO','SO','OSO','O','ONO','NO','NNO'];
+const COMPASS_NAMES_8   = ['Nord','Nord-Est','Est','Sud-Est','Sud','Sud-Ouest','Ouest','Nord-Ouest'];
+function compassPointLabel(deg) {
+  const d = ((deg % 360) + 360) % 360;
+  return { short: COMPASS_POINTS_16[Math.round(d / 22.5) % 16], long: COMPASS_NAMES_8[Math.round(d / 45) % 8] };
+}
+
+let _compassRoseBuilt = false;
+function _buildCompassRose() {
+  const svg = document.getElementById('compassRose');
+  if (!svg || _compassRoseBuilt) return;
+  const C = 120, R = 110;
+  const pt = (deg, r) => {
+    const a = (deg - 90) * Math.PI / 180;
+    return [(C + r * Math.cos(a)).toFixed(2), (C + r * Math.sin(a)).toFixed(2)];
+  };
+  let out = `<circle cx="${C}" cy="${C}" r="${R}" class="compass-ring"/>`;
+  out += `<circle cx="${C}" cy="${C}" r="${R - 34}" class="compass-inner"/>`;
+  for (let d = 0; d < 360; d += 5) {
+    const len = d % 30 === 0 ? 12 : d % 10 === 0 ? 8 : 4;
+    const [x1, y1] = pt(d, R - 1), [x2, y2] = pt(d, R - 1 - len);
+    out += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="compass-tick${d % 30 === 0 ? ' major' : ''}"/>`;
+  }
+  // Degrés tous les 30° (sauf sur les points cardinaux, déjà marqués par leur lettre)
+  for (let d = 30; d < 360; d += 30) {
+    if (d % 90 === 0) continue;
+    const [x, y] = pt(d, R - 22);
+    out += `<text x="${x}" y="${y}" class="compass-num">${d}</text>`;
+  }
+  for (const [d, l] of [[0,'N'],[90,'E'],[180,'S'],[270,'O']]) {
+    const [x, y] = pt(d, R - 24);
+    out += `<text x="${x}" y="${y}" class="compass-card${d === 0 ? ' north' : ''}">${l}</text>`;
+  }
+  for (const [d, l] of [[45,'NE'],[135,'SE'],[225,'SO'],[315,'NO']]) {
+    const [x, y] = pt(d, R - 46);
+    out += `<text x="${x}" y="${y}" class="compass-inter">${l}</text>`;
+  }
+  svg.innerHTML = out;
+  _compassRoseBuilt = true;
+}
+
+// Angle cumulé (pas ramené à 0–360) pour que l'animation passe par le plus court chemin :
+// de 358° à 2°, la silhouette tourne de 4°, pas d'un tour complet à l'envers.
+let _compassAngle = null;
+function _updateCompassCard(fresh, t, robotName) {
+  const card = document.querySelector('.robot-compass-card');
+  if (!card) return;
+  _buildCompassRose();
+  setText('compassRobotName', robotName || '');
+  const status = document.getElementById('compassStatus');
+  const heading = Number(t?.heading);
+  const hasHeading = !!t && Number.isFinite(heading);
+  card.classList.toggle('stale', !fresh || !hasHeading);
+
+  let statusText, statusCls;
+  if (!t)                          { statusText = 'Robot non détecté';  statusCls = 'off'; }
+  else if (!fresh)                 { statusText = 'Robot hors ligne';   statusCls = 'off'; }
+  else if (t.compassReady === false) { statusText = 'Boussole absente'; statusCls = 'ko'; }
+  else                             { statusText = 'Temps réel';         statusCls = 'ok'; }
+  if (status) { status.textContent = statusText; status.className = 'compass-status ' + statusCls; }
+
+  if (!hasHeading) {
+    setText('compassDeg', '—'); setText('compassDir', '—');
+    setText('compassMeta', t ? 'Cap non reçu' : 'En attente du robot');
+    return;
+  }
+  const h = ((heading % 360) + 360) % 360;
+  const lbl = compassPointLabel(h);
+  setText('compassDeg', String(Math.round(h) % 360));
+  setText('compassDir', `${lbl.short} · ${lbl.long}`);
+
+  let meta;
+  if (!fresh) {
+    const secs = Math.round((Date.now() - _robotLastSeenAt) / 1000);
+    meta = `Dernier cap connu (il y a ${secs} s)`;
+  } else if (t.compassReady === false) {
+    meta = 'Pas de boussole détectée : cap GPS, seulement quand le robot avance';
+  } else {
+    meta = 'Mesuré par la boussole';
+  }
+  setText('compassMeta', meta);
+
+  if (_compassAngle === null) _compassAngle = h;
+  else _compassAngle += ((h - _compassAngle) % 360 + 540) % 360 - 180;
+  const boat = document.getElementById('compassBoat');
+  if (boat) boat.style.transform = `rotate(${_compassAngle.toFixed(1)}deg)`;
 }
 
 // Position GPS réelle du robot, toujours visible sur la carte dès qu'il a un fix : en simulation,
@@ -1213,8 +1305,12 @@ function _updateRobotRealGhostMarker(fresh, t) {
   const show = hasFix && !shownByMainMarker;
   if (_robotRealGhostMarker) { try { _leafletMapDash.removeLayer(_robotRealGhostMarker); } catch {} _robotRealGhostMarker = null; }
   if (!show) return;
+  // Petit triangle autour du marqueur, tourné selon le cap : on voit où pointe l'avant du robot.
+  const hdg = Number(t.heading);
+  const pointer = Number.isFinite(hdg)
+    ? `<div class="robot-ghost-heading" style="transform:rotate(${hdg.toFixed(1)}deg)"></div>` : '';
   const icon = L.divIcon({
-    html: '<div class="robot-ghost-marker" title="Position réelle du robot">🤖</div>',
+    html: `<div class="robot-ghost-marker" title="Position réelle du robot">${pointer}🤖</div>`,
     className: '', iconSize: [26, 26], iconAnchor: [13, 13],
   });
   _robotRealGhostMarker = L.marker([t.lat, t.lng], { icon, zIndexOffset: 980 }).addTo(_leafletMapDash);
