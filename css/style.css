@@ -1,8 +1,8 @@
 /* ============================================================
    AQUABOT VANDAELE 2026 — DESIGN SYSTEM
    ============================================================ */
-/* Thème unique, clair et lisible en extérieur, aux couleurs de curagevandaele.fr (gamme de verts
-   sauge #1F3129 → #E9EFEB, vert principal #4E7D68). Plus de mode sombre/clair. */
+/* Thème unique aux couleurs de curagevandaele.fr (gamme de verts sauge #1F3129 → #E9EFEB, vert
+   principal #4E7D68) : barres vert forêt, contenu vert sauge clair. Plus de mode sombre/clair. */
 :root {
   --brand-900:    #1F3129;
   --brand-800:    #2F4A3F;
@@ -12,11 +12,19 @@
   --brand-100:    #E9EFEB;
   --brand-50:     #F3F7F5;
 
-  --bg-app:       #E6EDE9;
-  --bg-card:      #FFFFFF;
-  --bg-card-2:    var(--brand-50);
-  --bg-input:     #FAFCFB;
-  --border:       rgba(31,49,41,0.13);
+  /* Barres (en-tête, onglets, barre d'actions, titres des panneaux) en vert forêt, texte clair */
+  --chrome-bg:     var(--brand-900);
+  --chrome-bg-2:   var(--brand-800);
+  --chrome-text:   #E9EFEB;
+  --chrome-text-2: #A9C4B6;
+  --chrome-border: rgba(233,239,235,0.14);
+
+  /* Contenu en verts sauge plutôt qu'en blanc */
+  --bg-app:       #C9D9D0;
+  --bg-card:      #E6EEE9;
+  --bg-card-2:    #D5E2DA;
+  --bg-input:     #F2F7F4;
+  --border:       rgba(31,49,41,0.15);
   --border-focus: var(--brand-500);
   --accent:       var(--brand-500);
   --accent-dark:  var(--brand-800);
@@ -25,8 +33,8 @@
   --warning:      #B45309;
   --danger:       #DC2626;
   --text-1:       var(--brand-900);
-  --text-2:       #4A5D54;
-  --text-3:       #677A71;
+  --text-2:       #3D554A;
+  --text-3:       #5B7065;
   --led-blue:     #0284C7;
   --led-green:    #16A34A;
   --led-red:      #DC2626;
@@ -68,25 +76,26 @@ svg { display: block; }
   gap: 12px;
   padding: 0 16px;
   height: 52px;
-  background: var(--bg-card);
-  border-bottom: 1px solid var(--border);
+  background: var(--chrome-bg);
+  border-bottom: 1px solid var(--chrome-border);
+  color: var(--chrome-text);
   flex-shrink: 0;
   z-index: 10;
 }
 .header-logo { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .logo-svg { width: 32px; height: 31px; }
 .logo-text { display: flex; flex-direction: column; line-height: 1.2; }
-.logo-title { font-size: 14px; font-weight: 800; color: var(--text-1); letter-spacing: -0.3px; }
-.logo-company { color: var(--brand-500); }
-.logo-version { font-size: 9px; color: var(--text-3); font-weight: 400; }
+.logo-title { font-size: 14px; font-weight: 800; color: var(--chrome-text); letter-spacing: -0.3px; }
+.logo-company { color: var(--brand-400); }
+.logo-version { font-size: 9px; color: var(--chrome-text-2); font-weight: 400; }
 
 .header-status { flex: 1; display: flex; flex-direction: column; align-items: center; min-width: 0; }
 .status-main-text { font-size: 14px; font-weight: 600; }
-.status-pond-name { font-size: 10px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
+.status-pond-name { font-size: 10px; color: var(--chrome-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
 
 .header-right { flex-shrink: 0; display: flex; align-items: center; gap: 10px; }
 .led-wrap { display: flex; align-items: center; gap: 7px; }
-.led-label { font-size: 10px; color: var(--text-2); white-space: nowrap; }
+.led-label { font-size: 10px; color: var(--chrome-text-2); white-space: nowrap; }
 
 /* Cloud sync status dot */
 .cloud-status {
@@ -229,8 +238,8 @@ svg { display: block; }
 /* ---- NAVIGATION ---- */
 .nav-tabs {
   display: flex;
-  background: var(--bg-card);
-  border-bottom: 1px solid var(--border);
+  background: var(--chrome-bg-2);
+  border-bottom: 1px solid var(--chrome-border);
   flex-shrink: 0;
   overflow-x: auto;
   scrollbar-width: none;
@@ -240,12 +249,15 @@ svg { display: block; }
   display: flex; flex-direction: column; align-items: center; gap: 2px;
   padding: 6px 18px;
   background: none; border: none; border-bottom: 2px solid transparent;
-  color: var(--text-2); font-size: 11px; font-weight: 500;
+  color: var(--chrome-text-2); font-size: 11px; font-weight: 500;
   white-space: nowrap; transition: all 0.15s; flex-shrink: 0;
 }
 .nav-tab svg { width: 16px; height: 16px; }
-.nav-tab:hover { color: var(--text-1); }
-.nav-tab.active { color: var(--accent); border-bottom-color: var(--accent); background: var(--accent-glow); border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
+.nav-tab:hover { color: var(--chrome-text); }
+.nav-tab.active {
+  color: var(--chrome-text); font-weight: 700; border-bottom-color: var(--brand-400);
+  background: rgba(141,187,165,0.18); border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+}
 
 /* ---- MAIN CONTENT ---- */
 .main-content { flex: 1; overflow: hidden; position: relative; }
@@ -426,20 +438,20 @@ svg { display: block; }
   position: relative;
   display: flex; align-items: center; justify-content: center; gap: 8px;
   padding: 8px 14px;
-  border-top: 1px solid var(--border);
-  background: var(--bg-card);
+  border-top: 1px solid var(--chrome-border);
+  background: var(--chrome-bg);
   flex-wrap: nowrap;
 }
 .action-bar-btn {
   width: 40px; height: 40px; flex-shrink: 0;
   display: inline-flex; align-items: center; justify-content: center;
-  background: var(--bg-card-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
-  color: var(--text-2); font-size: 16px; transition: all 0.15s;
+  background: var(--chrome-bg-2); border: 1px solid var(--chrome-border); border-radius: var(--radius-sm);
+  color: var(--chrome-text); font-size: 16px; transition: all 0.15s;
 }
-.action-bar-btn:hover { border-color: var(--accent); color: var(--accent); }
+.action-bar-btn:hover { border-color: var(--brand-400); color: var(--chrome-text); }
 .action-bar-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
 .action-bar-led { width: 14px; height: 14px; }
-.action-bar-sep { width: 1px; align-self: stretch; margin: 2px 2px; background: var(--border); flex-shrink: 0; }
+.action-bar-sep { width: 1px; align-self: stretch; margin: 2px 2px; background: var(--chrome-border); flex-shrink: 0; }
 /* Sépare deux groupes à l'intérieur d'un même popover (ex. contrôles Démarrer/Pause/Arrêt vs
    Mode/Allouer le robot, regroupés dans control-popover) */
 .popover-sep { height: 1px; margin: 10px 0; background: var(--border); }
@@ -496,16 +508,16 @@ svg { display: block; }
   display: flex; align-items: center; justify-content: space-between; gap: 6px;
   padding: 6px 9px; cursor: pointer;
   font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;
-  color: var(--text-2); background: var(--bg-card-2); border-bottom: 1px solid var(--border);
+  color: var(--chrome-text); background: var(--chrome-bg-2); border-bottom: 1px solid var(--border);
 }
 .section-widget-toggle {
   display: flex; align-items: center; justify-content: center;
   width: 16px; height: 16px; flex-shrink: 0;
-  background: var(--bg-card); border: 1px solid var(--border); border-radius: 4px;
-  color: var(--text-2); font-size: 11px; font-weight: 700; line-height: 1;
+  background: rgba(233,239,235,0.12); border: 1px solid var(--chrome-border); border-radius: 4px;
+  color: var(--chrome-text); font-size: 11px; font-weight: 700; line-height: 1;
   transition: background 0.15s var(--ease), color 0.15s var(--ease);
 }
-.section-widget-header:hover .section-widget-toggle { color: var(--text-1); background: var(--bg-hover, var(--bg-card-2)); }
+.section-widget-header:hover .section-widget-toggle { color: var(--chrome-text); background: rgba(233,239,235,0.24); }
 .section-widget.collapsed .section-widget-header { border-bottom: none; }
 .section-widget.collapsed .section-widget-body { display: none; }
 .section-widget-body { padding: 8px; }
