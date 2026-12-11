@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>AquaBot Vandaele — Curage Autonome 2026</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="css/style.css?v=167">
+  <link rel="stylesheet" href="css/style.css?v=168">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
   <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" crossorigin=""/>
 </head>
@@ -26,7 +26,7 @@
         <span class="logo-title">AquaBot <span class="logo-company">Vandaele</span></span>
         <!-- Numéro de version — à incrémenter de 1 à chaque push vers main (voir CLAUDE.md),
              pour que l'utilisateur voie en un coup d'œil si son appareil a la dernière version. -->
-        <span class="logo-version" id="appVersion">v167</span>
+        <span class="logo-version" id="appVersion">v168</span>
       </div>
     </div>
     <div class="header-status">
@@ -216,18 +216,20 @@
             <!-- Statut + Démarrer/Pause/Arrêt + Mode/Allouer/Vitesse — un seul panneau, pas deux
                  (regroupe ce qui était avant control-popover et mode-popover séparément). -->
             <div class="popover control-popover" id="controlPopover">
-              <div class="hero-status-text">
-                <div id="heroStatus" class="status-title">Arrêté</div>
-                <div id="heroSubStatus" class="status-subtitle">Prêt à démarrer</div>
+              <div class="ctrl-top-row">
+                <div class="hero-status-text">
+                  <div id="heroStatus" class="status-title">Arrêté</div>
+                  <div id="heroSubStatus" class="status-subtitle">Prêt à démarrer</div>
+                </div>
+                <div class="strip-controls">
+                  <button id="btnStart"  class="btn btn-success btn-sm ctrl-icon-btn" onclick="handleStart()" title="Démarrer" aria-label="Démarrer"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4.2v11.6c0 .7.8 1.2 1.4.8l9-5.8c.6-.4.6-1.2 0-1.6l-9-5.8C6.8 3 6 3.5 6 4.2z"/></svg></button>
+                  <button id="btnPause"  class="btn btn-warning btn-sm ctrl-icon-btn" onclick="handlePause()" title="Pause" aria-label="Pause" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="4" width="3.6" height="12" rx="1"/><rect x="11.4" y="4" width="3.6" height="12" rx="1"/></svg></button>
+                  <button id="btnStop"   class="btn btn-danger  btn-sm ctrl-icon-btn" onclick="handleStop()"  title="Arrêt" aria-label="Arrêt" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="5" width="10" height="10" rx="1.5"/></svg></button>
+                </div>
               </div>
               <div class="hero-progress">
                 <div class="progress-bar"><div id="heroProgressBar" class="progress-fill" style="width:0%"></div></div>
                 <span id="heroProgressPct" class="progress-pct">0%</span>
-              </div>
-              <div class="strip-controls">
-                <button id="btnStart"  class="btn btn-success btn-sm"  onclick="handleStart()">▶ Démarrer</button>
-                <button id="btnPause"  class="btn btn-warning btn-sm"  onclick="handlePause()"  disabled>⏸ Pause</button>
-                <button id="btnStop"   class="btn btn-danger  btn-sm"  onclick="handleStop()"   disabled>⏹ Arrêt</button>
               </div>
 
               <div class="popover-sep"></div>
@@ -1165,6 +1167,6 @@
     window.db = firebase.firestore();
   } catch(e) { console.warn("Firebase init failed:", e.message); }
 </script>
-<script src="js/app.js?v=167"></script>
+<script src="js/app.js?v=168"></script>
 </body>
 </html>

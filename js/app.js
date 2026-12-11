@@ -441,13 +441,13 @@ function subscribeSimState(pondId) {
       const btnPause = document.getElementById('btnPause');
       if (sim.simRunning) {
         setLED('green', 'En travail');
-        if (btnPause) btnPause.textContent = '⏸ Pause';
+        if (btnPause) setPauseButton(false);
       } else if (sim.robotState === 'paused') {
         setLED('yellow', 'En pause');
-        if (btnPause) btnPause.textContent = '▶ Reprendre';
+        if (btnPause) setPauseButton(true);
       } else {
         setLED('blue', 'Simulation');
-        if (btnPause) btnPause.textContent = '⏸ Pause';
+        if (btnPause) setPauseButton(false);
       }
       updateButtonStates();
       renderAllPondCanvases();
@@ -599,7 +599,7 @@ function _resumeSimFromCloud(sim) {
 
   setLED('green', 'En travail');
   const btnPause = document.getElementById('btnPause');
-  if (btnPause) btnPause.textContent = '⏸ Pause';
+  if (btnPause) setPauseButton(false);
   updateButtonStates();
   renderAllPondCanvases();
   renderSectionCanvas();
@@ -634,6 +634,18 @@ function setRobotMode(mode) {
   }
   updateButtonStates();
   updateRobotPresenceUI(); // (dis)paraît/réapparaît le marqueur réel immédiatement, voir plus haut
+}
+
+// Bouton Pause en icône seule : ⏸ pendant le travail, ▶ pour reprendre (libellé dans l'infobulle).
+function setPauseButton(paused) {
+  const b = document.getElementById('btnPause');
+  if (!b) return;
+  const label = paused ? 'Reprendre' : 'Pause';
+  b.innerHTML = paused
+    ? '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4.2v11.6c0 .7.8 1.2 1.4.8l9-5.8c.6-.4.6-1.2 0-1.6l-9-5.8C6.8 3 6 3.5 6 4.2z"/></svg>'
+    : '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="4" width="3.6" height="12" rx="1"/><rect x="11.4" y="4" width="3.6" height="12" rx="1"/></svg>';
+  b.title = label;
+  b.setAttribute('aria-label', label);
 }
 
 // Détails GPS/capteurs du robot dans le panneau de contrôle : repliés par défaut (déjà visibles
@@ -6852,7 +6864,7 @@ async function startSimulation() {
   setLED('green', 'En travail');
   updateButtonStates();
   updateStatus('En cours...', 'Déplacement');
-  document.getElementById('btnPause').textContent = '⏸ Pause';
+  setPauseButton(false);
   if (!state.sim.intervalId) {
     state.sim.lastTick = performance.now();
     state.sim.intervalId = setInterval(simulationTick, SIM_TICK_MS);
@@ -6867,8 +6879,8 @@ function _pauseLocally() {
   state.robot.state = 'paused';
   setLED('yellow', 'En pause');
   updateButtonStates();
-  updateStatus('En pause', 'Cliquez Reprendre');
-  document.getElementById('btnPause').textContent = '▶ Reprendre';
+  updateStatus('En pause', 'Appuyez sur ▶ pour reprendre');
+  setPauseButton(true);
   saveWork();
   saveSimState();
 }
@@ -6920,7 +6932,7 @@ function _stopLocally() {
   setLED('blue', 'Simulation');
   updateButtonStates();
   updateStatus('Arrêté', 'Prêt à démarrer');
-  document.getElementById('btnPause').textContent = '⏸ Pause';
+  setPauseButton(false);
   saveWork();
   saveSimState();
   renderAllPondCanvases();
@@ -7412,7 +7424,7 @@ function updateUI() {
   if (robot.state === 'stopped') {
     updateStatus('Arrêté', 'Prêt à démarrer');
   } else if (robot.state === 'paused') {
-    updateStatus('En pause', 'Cliquez Reprendre');
+    updateStatus('En pause', 'Appuyez sur ▶ pour reprendre');
   } else {
     const [main, sub] = statusMap[robot.pumpState] || ['En cours', ''];
     updateStatus(main, sub);

@@ -1535,3 +1535,12 @@ svg { display: block; }
   .nav-tab { flex: 1; padding: 8px 4px; }
   .nav-tab.active { border-radius: 0; }
 }
+
+/* Démarrer / Pause / Arrêt en icônes seules (libellés dans l'infobulle et aria-label) */
+.ctrl-top-row { display: flex; align-items: center; gap: 10px; }
+.ctrl-top-row .hero-status-text { flex: 1; min-width: 0; }
+.ctrl-top-row .status-subtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.strip-controls { display: flex; gap: 5px; flex-shrink: 0; }
+.ctrl-icon-btn { justify-content: center; align-items: center; width: 38px; height: 34px; padding: 0; }
+.ctrl-icon-btn svg { width: 17px; height: 17px; fill: currentColor; }
+.control-popover .popover-sep { margin: 2px 0; }
