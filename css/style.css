@@ -188,6 +188,28 @@ svg { display: block; }
   font-size: 9.5px; color: var(--danger); font-weight: 600; margin-bottom: 4px;
   padding: 4px 6px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
+/* Boussole compacte (panneau Robot de la carte) */
+.rp-compass {
+  display: flex; align-items: center; gap: 10px; margin: 8px 0 4px; padding: 6px 8px;
+  background: var(--bg-card-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+.rp-compass-dial { width: 58px; height: 58px; flex-shrink: 0; }
+.rpc-ring { fill: var(--chrome-bg); }
+.rpc-ticks line { stroke: var(--chrome-text-2); stroke-width: 2; stroke-linecap: round; }
+.rpc-n, .rpc-l { text-anchor: middle; dominant-baseline: central; font-weight: 800; font-size: 14px; }
+.rpc-n { fill: #f87171; }
+.rpc-l { fill: var(--chrome-text); }
+.rpc-hull { fill: #f5b041; stroke: #fff; stroke-width: 2.5; stroke-linejoin: round; }
+.rp-compass-txt { min-width: 0; }
+.rp-compass-deg { font-size: 22px; font-weight: 800; line-height: 1.05; color: var(--text-1); font-variant-numeric: tabular-nums; }
+.rp-compass-dir { font-size: 11px; font-weight: 700; color: var(--accent); white-space: nowrap; }
+.rp-compass-off { padding: 5px 8px; font-size: 10.5px; }
+@container (max-width: 225px) {
+  .rp-compass { gap: 8px; padding: 5px 6px; }
+  .rp-compass-dial { width: 48px; height: 48px; }
+  .rp-compass-deg { font-size: 19px; }
+}
+
 .rp-rows { display: flex; flex-direction: column; margin-top: 2px; }
 .rp-row {
   display: grid; grid-template-columns: 70px 1fr; gap: 6px; align-items: baseline;

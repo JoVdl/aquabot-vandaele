@@ -1373,6 +1373,39 @@ function _rpRow(label, value) {
 
 // Panneau Robot : état en pastille, bloc GPS/RTK coloré, puis lignes libellé/valeur — seulement ce
 // qui apporte une information (pas de « 0 Wh » ni de « malaxeur à l'arrêt » quand rien ne tourne).
+// Boussole compacte du panneau Robot de la carte : petite rose (Nord en haut, comme la carte),
+// silhouette du robot tournée selon le cap, et le cap en degrés + direction en clair.
+function compassMiniHTML(t) {
+  const h = Number(t?.heading);
+  if (!t || !Number.isFinite(h) || (!t.compassReady && !h)) {
+    return t?.compassReady === false
+      ? '<div class="rp-compass rp-compass-off"><span class="rp-muted">Boussole non détectée</span></div>' : '';
+  }
+  const hd = ((h % 360) + 360) % 360;
+  const lbl = compassPointLabel(hd);
+  let ticks = '';
+  for (let d = 0; d < 360; d += 30) {
+    const a = (d - 90) * Math.PI / 180, r1 = d % 90 === 0 ? 40 : 43, r2 = 47;
+    ticks += `<line x1="${(50 + r1 * Math.cos(a)).toFixed(1)}" y1="${(50 + r1 * Math.sin(a)).toFixed(1)}" x2="${(50 + r2 * Math.cos(a)).toFixed(1)}" y2="${(50 + r2 * Math.sin(a)).toFixed(1)}"/>`;
+  }
+  return `<div class="rp-compass" title="Cap de l'avant du robot (0° = Nord)">
+    <svg class="rp-compass-dial" viewBox="0 0 100 100" aria-hidden="true">
+      <circle cx="50" cy="50" r="48" class="rpc-ring"/>
+      <g class="rpc-ticks">${ticks}</g>
+      <text x="50" y="16" class="rpc-n">N</text><text x="85" y="51" class="rpc-l">E</text>
+      <text x="50" y="86" class="rpc-l">S</text><text x="15" y="51" class="rpc-l">O</text>
+      <g transform="rotate(${hd.toFixed(1)} 50 50)">
+        <path d="M50 24 C56 30 58 38 58 46 L58 70 Q58 75 53 75 L47 75 Q42 75 42 70 L42 46 C42 38 44 30 50 24 Z" class="rpc-hull"/>
+      </g>
+    </svg>
+    <div class="rp-compass-txt">
+      <div class="rp-compass-deg">${Math.round(hd) % 360}°</div>
+      <div class="rp-compass-dir">${lbl.short} · ${lbl.long}</div>
+      ${t.compassReady === false ? '<div class="rp-sub">cap GPS (pas de boussole)</div>' : ''}
+    </div>
+  </div>`;
+}
+
 function robotPresenceDetailsHTML(t) {
   const pond = t.pondId ? state.ponds.find(p => p.id === t.pondId) : null;
   const working = ['moving', 'pumping', 'paused'].includes(t.robotState);
@@ -1385,6 +1418,7 @@ function robotPresenceDetailsHTML(t) {
     html += '<div class="rp-alert">Cibles par case non reçues — profondeur uniforme des paramètres utilisée</div>';
   }
   html += gpsStatusHTML(t);
+  html += compassMiniHTML(t);
 
   const rows = [];
   if (working && t.currentCellIdx) rows.push(_rpRow('Case', `n° ${t.currentCellIdx}`));
