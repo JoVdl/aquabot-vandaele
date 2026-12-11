@@ -1172,15 +1172,17 @@ function updateRobotPresenceUI() {
   }
   _robotWasFresh = fresh;
 
+  // Nom du robot suivi (liste des robots, onglet Robot) plutôt qu'un « Robot » générique.
+  const robotName = state.robots.find(r => r.id === _presenceRobotId)?.name || 'Robot';
   let longLabel;
   if (!_robotLastSeenAt) {
-    longLabel = 'Aucun robot détecté';
+    longLabel = `${robotName} : non détecté`;
   } else if (fresh) {
     const onOtherPond = t?.pondId && state.pond && t.pondId !== state.pond.id;
-    longLabel = onOtherPond ? 'Robot connecté (autre étang)' : 'Robot connecté';
+    longLabel = onOtherPond ? `${robotName} connecté (autre étang)` : `${robotName} connecté`;
   } else {
     const secs = Math.round((Date.now() - _robotLastSeenAt) / 1000);
-    longLabel = `Robot hors ligne (vu il y a ${secs}s)`;
+    longLabel = `${robotName} hors ligne (vu il y a ${secs}s)`;
   }
 
   // Pastille repliée dans le popover Mode + widget flottant toujours visible sur la carte
@@ -1830,7 +1832,7 @@ const state = {
     // n'afficher que ce qui vient d'être fait sur ce chantier précis.
     jobVolumeAtStart: 0, jobEnergyAtStart: 0, jobBeforeReadings: null,
   },
-  view: { offsetX: 0, offsetY: 0, scale: 10, canvasH: 600 },
+  view: { offsetX: 0, offsetY: 0, scale: 10, canvasH: 600, mode: 'view' }, // 'view' (déplacer) par défaut, 'select' à la demande
   drag: { active: false, mode: 'add' }, // for drag-select
   hose: { dragging: false }, // déplacement à la main de l'ancrage du tuyau d'évacuation
   // Relevé bathymétrique — balayage animé de la sélection (comme le curage) qui génère des
@@ -2540,7 +2542,8 @@ function loadPond(pond) {
     const el = document.getElementById(id); if (el) el.disabled = false;
   });
 
-  setMode('select');
+  // Mode Vue par défaut (on se déplace librement sur la carte) ; Sélection seulement à la demande.
+  setMode('view');
   updateHoseLengthDisplay();
 
   // Les relevés bathymétriques sont propres à chaque étang — repartir de la dernière sélection

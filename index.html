@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>AquaBot Vandaele — Curage Autonome 2026</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="css/style.css?v=164">
+  <link rel="stylesheet" href="css/style.css?v=165">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
   <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" crossorigin=""/>
 </head>
@@ -26,7 +26,7 @@
         <span class="logo-title">AquaBot <span class="logo-company">Vandaele</span></span>
         <!-- Numéro de version — à incrémenter de 1 à chaque push vers main (voir CLAUDE.md),
              pour que l'utilisateur voie en un coup d'œil si son appareil a la dernière version. -->
-        <span class="logo-version" id="appVersion">v164</span>
+        <span class="logo-version" id="appVersion">v165</span>
       </div>
     </div>
     <div class="header-status">
@@ -315,8 +315,8 @@
               <div class="toolbar-group toolbar-group-labeled" id="dashSchemaTools">
                 <span class="toolbar-group-label">Outil</span>
                 <div style="display:flex;gap:5px">
-                  <button class="mode-btn active" id="btnModeSelect" onclick="setMode('select')">✏ Sélection</button>
-                  <button class="mode-btn" id="btnModeView" onclick="setMode('view')">✋ Vue</button>
+                  <button class="mode-btn" id="btnModeSelect" onclick="setMode('select')">✏ Sélection</button>
+                  <button class="mode-btn active" id="btnModeView" onclick="setMode('view')">✋ Vue</button>
                 </div>
               </div>
             </div>
@@ -732,8 +732,8 @@
             </div>
             <div class="bathy-controls-row bathy-selection-row">
               <div class="bathy-mode-btns">
-                <button class="mode-btn active" id="btnBathyModeSelect" onclick="setMode('select')">✏ Sélection</button>
-                <button class="mode-btn" id="btnBathyModeView" onclick="setMode('view')">✋ Vue</button>
+                <button class="mode-btn" id="btnBathyModeSelect" onclick="setMode('select')">✏ Sélection</button>
+                <button class="mode-btn active" id="btnBathyModeView" onclick="setMode('view')">✋ Vue</button>
               </div>
               <button class="btn btn-secondary btn-sm" onclick="selectAllCells()">☑ Toutes</button>
               <button class="btn btn-secondary btn-sm" onclick="selectRemainingCells()">☑ Restantes</button>
@@ -1129,6 +1129,6 @@
     window.db = firebase.firestore();
   } catch(e) { console.warn("Firebase init failed:", e.message); }
 </script>
-<script src="js/app.js?v=164"></script>
+<script src="js/app.js?v=165"></script>
 </body>
 </html>
