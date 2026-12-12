@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>AquaBot Vandaele — Curage Autonome 2026</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="css/style.css?v=177">
+  <link rel="stylesheet" href="css/style.css?v=178">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
   <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" crossorigin=""/>
 </head>
@@ -26,7 +26,7 @@
         <span class="logo-title">AquaBot <span class="logo-company">Vandaele</span></span>
         <!-- Numéro de version — à incrémenter de 1 à chaque push vers main (voir CLAUDE.md),
              pour que l'utilisateur voie en un coup d'œil si son appareil a la dernière version. -->
-        <span class="logo-version" id="appVersion">v177</span>
+        <span class="logo-version" id="appVersion">v178</span>
       </div>
     </div>
     <div class="header-status">
@@ -948,6 +948,21 @@
           <button class="btn btn-accent btn-sm" onclick="addRobot()">+ Ajouter un robot</button>
         </div>
       </div>
+      <div class="card test-out-card">
+        <div class="card-header">
+          <span>🔧 Test des sorties</span>
+          <span class="compass-status off" id="testOutStatus">—</span>
+        </div>
+        <div class="test-out-body">
+          <p class="test-out-hint">Active <b>une seule sortie à la fois</b>, à puissance réduite, pour mesurer au multimètre où elle ressort sur la carte, <b>sans rien brancher</b> (ni moteur, ni 230 V). Chaque sortie s'arrête seule au bout de 15 s. Le robot doit être à l'arrêt.</p>
+          <label class="test-out-power">Puissance des moteurs 1 et 2 pendant le test : <b id="testOutPowerVal">50 %</b>
+            <input type="range" min="30" max="100" step="10" value="50" id="testOutPower" oninput="setTestOutPower(this.value)">
+          </label>
+          <div class="test-out-list" id="testOutList"></div>
+          <button class="btn btn-danger btn-sm test-out-stopall" onclick="testOutStopAll()">■ Tout arrêter</button>
+        </div>
+      </div>
+
       <div class="energy-layout">
         <div class="energy-grid robot-grid">
 
@@ -1176,6 +1191,6 @@
     window.db = firebase.firestore();
   } catch(e) { console.warn("Firebase init failed:", e.message); }
 </script>
-<script src="js/app.js?v=177"></script>
+<script src="js/app.js?v=178"></script>
 </body>
 </html>

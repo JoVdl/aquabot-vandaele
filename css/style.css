@@ -1626,3 +1626,25 @@ svg { display: block; }
 .ml-yes { color: var(--success); }
 .ml-no { color: var(--danger); }
 .ml-mode { margin-top: 4px; color: var(--text-1); }
+
+/* Test des sorties (onglet Robot) */
+.test-out-card { margin-bottom: 14px; }
+.test-out-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.test-out-hint { margin: 0; font-size: 12.5px; color: var(--text-2); line-height: 1.5; max-width: 80ch; }
+.test-out-power { font-size: 12.5px; color: var(--text-2); display: flex; flex-direction: column; gap: 4px; max-width: 360px; }
+.test-out-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
+.test-out-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-card-2);
+}
+.test-out-row.active { border-color: var(--success); box-shadow: 0 0 0 2px color-mix(in srgb, var(--success) 25%, transparent); }
+.test-out-name { font-size: 13px; font-weight: 700; color: var(--text-1); min-width: 0; }
+.test-out-name span { display: block; font-size: 10.5px; font-weight: 500; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.test-out-btns { display: flex; gap: 6px; flex-shrink: 0; }
+.test-out-btn {
+  min-width: 84px; padding: 7px 10px; font-size: 12px; font-weight: 700; cursor: pointer;
+  border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-card); color: var(--text-1);
+}
+.test-out-btn:hover { border-color: var(--accent); }
+.test-out-btn.on { background: var(--success); border-color: var(--success); color: #fff; }
+.test-out-stopall { align-self: flex-start; }

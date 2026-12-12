@@ -994,6 +994,100 @@ const MANUAL_SEND_MS = 900;
 let _manualState = { left: 0, right: 0, pump: false, mixer: false, lift: 'stop', bathyLift: 'stop' };
 let _manualSendInterval = null;
 
+// ── Test des sorties (onglet Robot) ──────────────────────────────────────────
+// Active UNE sortie à la fois via la commande "manual" du firmware (même format que le mode
+// manuel, mais moteur par moteur et sans étang ouvert), pour repérer au multimètre où chaque
+// commande ressort sur la carte avant de brancher les vrais moteurs et le 230 V. Arrêt auto 15 s ;
+// la commande est réémise toutes les 900 ms (le firmware coupe tout après 2 s sans commande).
+// Broches = celles du firmware (config.h) : affichées pour faire le lien avec la carte.
+const TEST_OUTPUTS = [
+  { id: 'm1',    name: 'Moteur 1',             pins: 'GPIO 25 (avant) · 26 (arrière) · 27 (activation)', kind: 'motor', a: 'Avant', b: 'Arrière' },
+  { id: 'm2',    name: 'Moteur 2',             pins: 'GPIO 32 (avant) · 33 (arrière) · 15 (activation)', kind: 'motor', a: 'Avant', b: 'Arrière' },
+  { id: 'lift',  name: 'Moteur de la pompe',   pins: 'GPIO 13 (descente) · 12 (remontée) · 14 (activation)', kind: 'lift', a: 'Descente', b: 'Remontée' },
+  { id: 'bathy', name: 'Moteur de la sonde',   pins: 'GPIO 2 (descente) · 0 (remontée)', kind: 'lift', a: 'Descente', b: 'Remontée' },
+  { id: 'pump',  name: 'Relais de la pompe',   pins: 'GPIO 4', kind: 'relay' },
+  { id: 'mixer', name: 'Relais du malaxeur',   pins: 'GPIO 5', kind: 'relay' },
+];
+const TEST_OUT_DURATION_MS = 15000;
+let _testOut = null;          // { id, dir: 1 | -1, until }
+let _testOutTimer = null;
+let _testOutPower = 0.5;
+function setTestOutPower(v) {
+  _testOutPower = Math.max(0.3, Math.min(1, v / 100));
+  setText('testOutPowerVal', `${Math.round(_testOutPower * 100)} %`);
+  if (_testOut) _sendTestOut();
+}
+function _testRobotReady() {
+  const t = _robotPresenceData;
+  const fresh = _robotLastSeenAt && (Date.now() - _robotLastSeenAt) < ROBOT_STALE_MS;
+  if (!USE_CLOUD || !t || !fresh) return 'Robot hors ligne';
+  if (['moving', 'pumping', 'paused'].includes(t.robotState)) return 'Robot occupé : arrêtez-le d\'abord';
+  return null;
+}
+function _sendTestOut() {
+  const o = _testOut;
+  const pwm = Math.round(_testOutPower * 200); // échelle ±200 du mode manuel (MAX_PWM du firmware)
+  const doc = {
+    command: 'manual', timestamp: Date.now(),
+    manualLeft:  o?.id === 'm1' ? o.dir * pwm : 0,
+    manualRight: o?.id === 'm2' ? o.dir * pwm : 0,
+    manualPump:  o?.id === 'pump',
+    manualMixer: o?.id === 'mixer',
+    manualLift:      o?.id === 'lift'  ? (o.dir > 0 ? 'descend' : 'ascend') : 'stop',
+    manualBathyLift: o?.id === 'bathy' ? (o.dir > 0 ? 'descend' : 'ascend') : 'stop',
+  };
+  window.db.collection('aquabot_commands').doc(_presenceRobotId || getActiveRobotId()).set(doc)
+    .catch(e => reportFirestoreError(e, 'Robot command error'));
+}
+function testOutStart(id, dir) {
+  const err = _testRobotReady();
+  if (err) { showToast(err, 'error'); return; }
+  if (_testOut && _testOut.id === id && _testOut.dir === dir) { testOutStopAll(); return; } // re-clic = arrêt
+  _testOut = { id, dir, until: Date.now() + TEST_OUT_DURATION_MS };
+  _sendTestOut();
+  if (!_testOutTimer) {
+    _testOutTimer = setInterval(() => {
+      if (!_testOut) return;
+      if (Date.now() > _testOut.until) { testOutStopAll(); return; }
+      _sendTestOut();
+      renderTestOutputs();
+    }, MANUAL_SEND_MS);
+  }
+  renderTestOutputs();
+}
+function testOutStopAll() {
+  const wasActive = !!_testOut;
+  _testOut = null;
+  if (_testOutTimer) { clearInterval(_testOutTimer); _testOutTimer = null; }
+  if (USE_CLOUD && (wasActive || _robotPresenceData?.robotState === 'manual')) {
+    _sendTestOut(); // tout à zéro…
+    window.db.collection('aquabot_commands').doc(_presenceRobotId || getActiveRobotId())
+      .set({ command: 'manual_exit', timestamp: Date.now() + 1 })
+      .catch(e => reportFirestoreError(e, 'Robot command error'));
+  }
+  renderTestOutputs();
+}
+function renderTestOutputs() {
+  const list = document.getElementById('testOutList');
+  if (!list) return;
+  const err = _testRobotReady();
+  const st = document.getElementById('testOutStatus');
+  if (st) {
+    st.textContent = _testOut ? 'Sortie active' : (err || 'Prêt');
+    st.className = 'compass-status ' + (_testOut ? 'ok' : err ? 'off' : 'ok');
+  }
+  const left = _testOut ? Math.max(0, Math.ceil((_testOut.until - Date.now()) / 1000)) : 0;
+  list.innerHTML = TEST_OUTPUTS.map(o => {
+    const on = d => _testOut && _testOut.id === o.id && _testOut.dir === d;
+    const btn = (d, label) => `<button class="test-out-btn${on(d) ? ' on' : ''}" onclick="testOutStart('${o.id}', ${d})">${on(d) ? `■ ${left} s` : label}</button>`;
+    const btns = o.kind === 'relay' ? btn(1, 'Marche') : btn(1, o.a) + btn(-1, o.b);
+    return `<div class="test-out-row${_testOut && _testOut.id === o.id ? ' active' : ''}">
+      <div class="test-out-name">${o.name}<span>${o.pins}</span></div>
+      <div class="test-out-btns">${btns}</div>
+    </div>`;
+  }).join('');
+}
+
 // Boutons du pilotage manuel selon la disposition des moteurs : avance/recule toujours, et
 // gauche/droite = pivoter (différentiel) ou se décaler sur le côté (avant/arrière + latéral).
 // Valeurs en PWM sur ±200 (MAX_PWM du firmware), comme avant.
@@ -1260,6 +1354,7 @@ function updateRobotPresenceUI() {
 
   _updateRobotRealGhostMarker(fresh, t);
   _updateCompassCard(fresh, t, robotName);
+  if (!_testOut) renderTestOutputs();
 }
 
 // ── Boussole détaillée (onglet Robot) ────────────────────────────────────────
