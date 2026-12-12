@@ -673,6 +673,9 @@ function sendRobotCommand(cmd, extra) {
     timestamp: Date.now(),
     antennaHeight: params.antennaHeight,
   };
+  // Disposition des moteurs (le robot en déduit comment se déplacer) et puissance max
+  doc.motors      = encodeMotorLayout();
+  doc.motorMaxPct = Math.max(10, Math.min(100, params.motorMaxPct || 60));
   // Tuyau : ancre sur la berge (lat/lng), sortie sur le robot, rotation max — le robot s'oriente
   // pour ne jamais vriller le tuyau (voir hoseSteer côté firmware, même logique qu'ici).
   const anchorLL = state.pond.hoseAnchor ? metersToLatLng(state.pond.hoseAnchor.x, state.pond.hoseAnchor.y) : null;
@@ -991,10 +994,29 @@ const MANUAL_SEND_MS = 900;
 let _manualState = { left: 0, right: 0, pump: false, mixer: false, lift: 'stop', bathyLift: 'stop' };
 let _manualSendInterval = null;
 
+// Boutons du pilotage manuel selon la disposition des moteurs : avance/recule toujours, et
+// gauche/droite = pivoter (différentiel) ou se décaler sur le côté (avant/arrière + latéral).
+// Valeurs en PWM sur ±200 (MAX_PWM du firmware), comme avant.
+function configureManualDpad() {
+  const translation = propulsionMode() === 'translation';
+  const set = (sel, w, power, label) => {
+    const btn = document.querySelector(sel);
+    if (!btn) return;
+    const u = allocateThrust(w, power).map(v => Math.round(v * 200));
+    btn.dataset.ml = u[0]; btn.dataset.mr = u[1];
+    if (label) btn.textContent = label;
+  };
+  set('.manual-dpad-up',   [0, 1, 0],  0.8);
+  set('.manual-dpad-down', [0, -1, 0], 0.8);
+  set('.manual-dpad-left',  translation ? [-1, 0, 0] : [0, 0, -1], translation ? 0.8 : 0.6, translation ? '◀ Gauche' : '◀ Pivote');
+  set('.manual-dpad-right', translation ? [1, 0, 0]  : [0, 0, 1],  translation ? 0.8 : 0.6, translation ? 'Droite ▶' : 'Pivote ▶');
+}
+
 function openManualMode() {
   if (!USE_CLOUD || state.robotMode !== 'real') { showToast('Le mode manuel nécessite le mode "Robot réel"', 'error'); return; }
   if (!state.pond) { showToast('Sélectionnez un étang d\'abord', 'error'); return; }
   _manualState = { left: 0, right: 0, pump: false, mixer: false, lift: 'stop', bathyLift: 'stop' };
+  configureManualDpad();
   document.getElementById('manualPumpBtn')?.classList.remove('btn-success');
   document.getElementById('manualMixerBtn')?.classList.remove('btn-success');
   const pumpBtn = document.getElementById('manualPumpBtn');
@@ -1485,6 +1507,9 @@ function robotPresenceDetailsHTML(t) {
     <span class="rp-chip rp-chip-${escapeHTML(t.robotState || 'stopped')}">${escapeHTML(stateLabel.charAt(0).toUpperCase() + stateLabel.slice(1))}</span>
     ${pond ? `<span class="rp-pond" title="Étang alloué">${escapeHTML(pond.name)}</span>` : ''}
   </div>`;
+  if (t.hoseAlarm) {
+    html += '<div class="rp-alert">Tuyau trop vrillé : robot en pause. Dévrillez le tuyau puis « Reprendre » (1 min pour repartir).</div>';
+  }
   if (t.targetsSource === 'uniform' && working) {
     html += '<div class="rp-alert">Cibles par case non reçues — profondeur uniforme des paramètres utilisée</div>';
   }
@@ -1685,7 +1710,7 @@ const MOTOR_LABELS = ['Gauche', 'Droite'];
 // estimations plausibles (propulseurs ROV compacts). Affichées comme telles dans l'UI, pas
 // comme des mesures réelles tant qu'aucun capteur de courant n'est câblé sur le robot physique.
 const POWER_SPECS = {
-  thrusterMaxW:  55,   // W par propulseur (×2, gauche/droite), à 100% de poussée
+  thrusterMaxW: 420,   // W par moteur à 100 % — Orangemarine 35 lbs ≈ 35 A × 12 V (estimé d'après l'autonomie annoncée)
   pumpW:       1800,   // W pompe d'aspiration, moteur 220V — voir computeInstantPowerBreakdown
   pumpVoltage:  220,   // V — alimentation secteur/onduleur, pas du DC batterie direct
   winchW:        80,   // W moteur de profondeur (descente/remontée du bras de pompage)
@@ -1904,7 +1929,7 @@ function updateEnergyTab() {
 
   // Répartition par composant
   const rows = [
-    ...MOTOR_LABELS.map((lbl, i) => ({ label: `Propulseur ${lbl}`, w: breakdown.thrusterWs[i], max: POWER_SPECS.thrusterMaxW })),
+    ...motorLabels().map((lbl, i) => ({ label: `Moteur ${lbl.toLowerCase()}`, w: breakdown.thrusterWs[i], max: POWER_SPECS.thrusterMaxW })),
     { label: 'Pompe d\'aspiration (220V)', w: breakdown.pumpW,       max: POWER_SPECS.pumpW },
     { label: 'Moteur de profondeur',     w: breakdown.winchW,       max: POWER_SPECS.winchW },
     { label: 'Électronique de contrôle', w: breakdown.electronicsW, max: POWER_SPECS.electronicsW },
@@ -2139,6 +2164,12 @@ let params = {
   // Rotation maximale tolérée du robot par rapport à la ligne du tuyau (°, de part et d'autre) :
   // au-delà, il recule ou tourne dans l'autre sens plutôt que de vriller/enrouler le tuyau.
   hoseTwistMax: 120,
+  // Disposition des 2 moteurs sur le robot (voir MOTOR_PRESETS, éditable dans le modèle 3D de
+  // l'onglet Robot) — envoyée au robot, qui répartit la poussée en conséquence.
+  motorLayout: null,
+  // Puissance max des moteurs (% du PWM max) : les ponts en H BTS7960 sont justes pour des
+  // moteurs de barque 35 lbs (~35 A à fond), on limite pour les premiers essais.
+  motorMaxPct: 60,
   workMode: 'mini-cycles',   // standard | mini-cycles | double-pass | intensive
   // Forme du parcours planifié (voir planPath) : 'lines' = balayage en lignes (boustrophedon) ;
   // 'spiral' = anneaux concentriques depuis l'ANCRE du tuyau (berge), vers l'extérieur — respecte
@@ -2554,6 +2585,91 @@ function generateGrid(polygon) {
 // (params.routeType), le parcours doit toujours avancer en s'éloignant progressivement de
 // l'ancre, sans jamais revenir en arrière — sous peine d'enrouler/emmêler le tuyau autour du
 // robot ou d'un obstacle déjà dépassé.
+// ── Disposition des moteurs et répartition de la poussée ─────────────────────
+// Repère du robot : x vers la droite, y vers l'avant (mètres, origine au centre). Pour chaque
+// moteur, `angle` = direction dans laquelle il POUSSE le robot quand il tourne en marche avant
+// (° depuis l'avant, sens horaire : 0 avant, 90 droite, 180 arrière, 270 gauche). Le pilotage
+// (simulation ici, firmware sur le robot) se déduit de cette géométrie : il n'y a pas de « mode »
+// codé en dur, seulement ce que la disposition permet de faire.
+const MOTOR_PRESETS = {
+  differential: { label: 'Différentiel : un moteur sur chaque côté',
+                  motors: [{ x: -1.0, y: -0.72, angle: 0 }, { x: 1.0, y: -0.72, angle: 0 }] },
+  rearLateral:  { label: 'Arrière au centre + latéral au milieu',
+                  motors: [{ x: 0, y: -1.25, angle: 0 }, { x: -0.73, y: 0, angle: 90 }] },
+};
+function getMotorLayout() {
+  const l = params.motorLayout;
+  const ok = Array.isArray(l) && l.length === 2 && l.every(m => m && [m.x, m.y, m.angle].every(Number.isFinite));
+  return ok ? l : MOTOR_PRESETS.differential.motors;
+}
+// Nom lisible d'un moteur d'après sa place (pour les jauges et le pilotage manuel).
+function motorLabel(m) {
+  const a = ((m.angle % 360) + 360) % 360;
+  if (a === 90 || a === 270) return 'Latéral';
+  if (Math.abs(m.x) > 0.2) return m.x < 0 ? 'Gauche' : 'Droite';
+  return m.y < 0 ? 'Arrière' : 'Avant';
+}
+function motorLabels() {
+  const l = getMotorLayout().map(motorLabel);
+  if (l[0] === l[1]) return [l[0] + ' 1', l[1] + ' 2'];
+  return l;
+}
+// Colonne de chaque moteur : [poussée vers la droite, poussée vers l'avant, couple horaire]
+// pour une commande unitaire.
+function motorColumns(layout) {
+  return layout.map(m => {
+    const a = m.angle * Math.PI / 180, dx = Math.sin(a), dy = Math.cos(a);
+    return [dx, dy, m.y * dx - m.x * dy];
+  });
+}
+// Moindres carrés : commandes des 2 moteurs qui approchent au mieux l'effort voulu
+// w = [droite, avant, couple horaire].
+function _solveThrust(cols, w) {
+  const [c0, c1] = cols;
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const a = dot(c0, c0) + 1e-6, b = dot(c0, c1), d = dot(c1, c1) + 1e-6;
+  const r0 = dot(c0, w), r1 = dot(c1, w), det = a * d - b * b;
+  return [(d * r0 - b * r1) / det, (a * r1 - b * r0) / det];
+}
+// Ce que la disposition sait faire (1 = parfaitement, 0 = pas du tout) : avancer, aller sur le
+// côté, pivoter sur place.
+function motorCapabilities(layout = getMotorLayout()) {
+  const cols = motorColumns(layout);
+  const cap = w => {
+    const u = _solveThrust(cols, w);
+    const r = [0, 1, 2].map(k => cols[0][k] * u[0] + cols[1][k] * u[1]);
+    return Math.max(0, 1 - Math.hypot(r[0] - w[0], r[1] - w[1], r[2] - w[2]));
+  };
+  return { forward: cap([0, 1, 0]), lateral: cap([1, 0, 0]), yaw: cap([0, 0, 1]) };
+}
+// 'translation' : va directement dans toutes les directions sans pivoter (avant/arrière +
+// latéral) ; 'pivot' : pivote vers la cible puis avance (différentiel, ou latéral à l'avant).
+function propulsionMode(layout = getMotorLayout()) {
+  const c = motorCapabilities(layout);
+  return (c.forward > 0.7 && c.lateral > 0.7) ? 'translation' : 'pivot';
+}
+// Commandes moteurs (-1..1) pour un effort voulu, mises à l'échelle pour que le plus sollicité
+// des deux tourne à `effort` (0..1) — garde les proportions entre moteurs.
+function allocateThrust(w, effort, layout = getMotorLayout()) {
+  const u = _solveThrust(motorColumns(layout), w);
+  const m = Math.max(Math.abs(u[0]), Math.abs(u[1]));
+  if (m < 1e-6 || effort <= 0) return [0, 0];
+  return u.map(v => v / m * Math.min(1, effort));
+}
+// Effort réellement produit par des commandes moteurs [droite, avant, couple].
+function thrustWrench(u, layout = getMotorLayout()) {
+  const cols = motorColumns(layout);
+  return [0, 1, 2].map(k => cols[0][k] * u[0] + cols[1][k] * u[1]);
+}
+// Encodage compact envoyé au robot : "x,y,angle;x,y,angle" (cm, cm, degrés).
+function encodeMotorLayout(layout = getMotorLayout()) {
+  return layout.map(m => `${Math.round(m.x * 100)},${Math.round(m.y * 100)},${Math.round(m.angle)}`).join(';');
+}
+function updateMotorLabelsUI() {
+  const labels = motorLabels();
+  document.querySelectorAll('[data-motor-lbl]').forEach(el => { el.textContent = labels[+el.dataset.motorLbl] || ''; });
+}
+
 // ── Orientation du robot par rapport au tuyau ────────────────────────────────
 // Le tuyau flottant part d'une ancre fixe sur la berge et arrive sur le robot par une sortie
 // (params.hoseOutletAngle). Si le robot fait des tours sur lui-même, le tuyau se vrille et
@@ -2574,7 +2690,10 @@ function newHoseNav() { return { twist: 0, prevE: null, mode: null, targetKey: n
 // Met à jour la rotation cumulée — à appeler à chaque pas, même à l'arrêt (vent, tuyau qui tire).
 function hoseTrackTwist(nav, x, y, headingDeg, anchor, outletDeg) {
   const e = hoseMisalignDeg(x, y, headingDeg, anchor, outletDeg);
-  nav.twist = nav.prevE === null ? e : nav.twist + wrap180(e - nav.prevE);
+  // Départ : en disposition qui pivote, on part de l'écart réel (le robot va réaligner la sortie
+  // vers l'ancre) ; en avant/arrière + latéral (pas de pivot possible), on compte la rotation
+  // depuis le départ — tuyau supposé posé sans torsion, quelle que soit l'orientation du robot.
+  nav.twist = nav.prevE === null ? (propulsionMode() === 'translation' ? 0 : e) : nav.twist + wrap180(e - nav.prevE);
   nav.prevE = e;
 }
 // Choix de la manœuvre pour une nouvelle cible. La rotation du tuyau évolue aussi pendant le
@@ -6442,6 +6561,8 @@ function subscribeParams() {
     updateEnergyTab();
     updateHoseLengthDisplay();
     renderAllPondCanvases();
+    updateMotorLabelsUI();
+    if (typeof renderRobotScene === 'function' && document.getElementById('robotCanvas')?.offsetParent) renderRobotScene();
   }, e => reportFirestoreError(e, 'subscribeParams'));
 }
 
@@ -6692,12 +6813,10 @@ function renderPondCanvas(canvas) {
   ctx.fillStyle   = pumping ? 'rgba(16,185,129,0.9)' : 'rgba(16,185,129,0.38)';
   ctx.strokeStyle = '#10b981'; ctx.lineWidth = 1.5;
   ctx.beginPath(); ctx.arc(rr.x,rr.y,pr,0,Math.PI*2); ctx.fill(); ctx.stroke();
-  // Propulseurs — montés à l'arrière (poupe), gauche/droite, pilotage différentiel (plus le
-  // montage en X à 4 propulseurs d'origine, voir "Propulsion différentielle").
+  // Moteurs — aux positions réglées dans l'onglet Robot (voir getMotorLayout).
   ctx.fillStyle = '#0b0f19'; ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1;
   const thrusterR = Math.max(1.5, hr * 0.06);
-  const thrusterOffsetX = ROBOT_REAL_HALF_X * 0.55;
-  const motorPositions = [[-thrusterOffsetX, -ROBOT_REAL_HALF_Y], [thrusterOffsetX, -ROBOT_REAL_HALF_Y]]; // gauche, droite
+  const motorPositions = getMotorLayout().map(m => [m.x, m.y]);
   for (const [lx, ly] of motorPositions) {
     const p = toScreen(lx, ly);
     ctx.beginPath(); ctx.arc(p.x, p.y, thrusterR, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -7264,13 +7383,36 @@ function simulationTick() {
         // arrière "gratuite" pour se recaler), et ne tourne jamais instantanément sur lui-même
         // comme le ferait un propulseur holonome. Remplace l'ancien déplacement en ligne droite
         // directe vers la cible (valable seulement avec le montage à 4 propulseurs abandonné).
-        // Avec une ancre de tuyau : orientation choisie pour ne jamais vriller le tuyau (voir
-        // hoseSteer) — le robot peut reculer, ou tourner « dans l'autre sens ».
         const anchor = state.pond?.hoseAnchor;
-        let relDeg, reverse = false;
         if (anchor) {
           if (!robot._hoseNav) robot._hoseNav = newHoseNav();
           hoseTrackTwist(robot._hoseNav, robot.x, robot.y, robot.heading || 0, anchor, params.hoseOutletAngle);
+        }
+        // Disposition avant/arrière + latéral : le robot va droit vers la case sans pivoter (il
+        // ne peut pas tourner sur lui-même), le moteur arrière donne la part avant/arrière et le
+        // latéral la part gauche/droite (voir allocateThrust). Le cap ne change pas.
+        if (propulsionMode() === 'translation') {
+          const h = (robot.heading || 0) * Math.PI / 180;
+          const right = (dx * Math.cos(h) - dy * Math.sin(h)) / d;   // composantes de la direction
+          const fwd   = (dx * Math.sin(h) + dy * Math.cos(h)) / d;   // de la case, repère robot
+          const effort = Math.min(1, d / 0.5);
+          const u = allocateThrust([right, fwd, 0], effort);
+          const f = thrustWrench(u);
+          // Les pontons freinent beaucoup plus de côté, et l'hélice pousse moins en marche arrière
+          const vRight = f[0] * 0.6, vFwd = f[1] * (f[1] < 0 ? 0.7 : 1);
+          const norm = Math.hypot(vRight, vFwd) || 1;
+          const step = Math.min(params.robotSpeed * dt * Math.min(1, norm), d);
+          const wx = (vRight * Math.cos(h) + vFwd * Math.sin(h)) / norm;
+          const wy = (-vRight * Math.sin(h) + vFwd * Math.cos(h)) / norm;
+          robot.x += wx * step;
+          robot.y += wy * step;
+          robot.motors = u.map(v => Math.round(v * 100));
+          break;
+        }
+        // Avec une ancre de tuyau : orientation choisie pour ne jamais vriller le tuyau (voir
+        // hoseSteer) — le robot peut reculer, ou tourner « dans l'autre sens ».
+        let relDeg, reverse = false;
+        if (anchor) {
           const steer = hoseSteer(robot._hoseNav, robot.x, robot.y, robot.heading || 0,
                                   { x: targetCell.cx, y: targetCell.cy }, robot.currentCellIdx, hoseTwistMaxParam(), anchor);
           relDeg = steer.errDeg; reverse = steer.reverse;
@@ -7296,12 +7438,12 @@ function simulationTick() {
         robot.x += Math.sin(headingRad) * moveStep;
         robot.y += Math.cos(headingRad) * moveStep;
 
+        // Commandes moteurs déduites de la disposition réelle (voir allocateThrust) : avancer de
+        // forwardFrac et pivoter de turnFrac.
         const dir = reverse ? -1 : 1;
         const turnFrac = Math.max(-1, Math.min(1, relDeg / 45));
-        robot.motors = [
-          Math.round(Math.max(-100, Math.min(100, (dir * forwardFrac + turnFrac) * 100))),
-          Math.round(Math.max(-100, Math.min(100, (dir * forwardFrac - turnFrac) * 100))),
-        ];
+        robot.motors = allocateThrust([0, dir * forwardFrac, turnFrac], Math.max(forwardFrac, Math.abs(turnFrac)))
+          .map(v => Math.round(v * 100));
       }
       break;
     }
@@ -8392,10 +8534,10 @@ const ROBOT_PARTS = {
     priceLabel: '≈ 43 €', priceValue: 43, buyUrl: 'https://www.gotronic.fr/art-chargeur-de-batterie-ac38-26913.htm', buyLabel: 'Chargeur de batterie AC38 — Gotronic',
   },
   thrusters: {
-    name: 'Propulseurs (×2, pilotage différentiel)', category: 'Propulsion',
-    desc: "V1 du robot : 2 moteurs de bateau 12V (déjà achetés par le client) montés gauche/droite, pilotés en différentiel (comme un char ou un bateau à 2 moteurs) — plus de montage en X à 4 propulseurs. Il reste à prévoir, pour chaque moteur : un kit arbre flexible + étambot (passage étanche de coque) + hélice, puisque le moteur reste au sec à l'intérieur du robot et seul l'arbre traverse la coque (contrairement à un vrai moteur de pêche, étanche d'un bloc). ⚠ Vérifier que le diamètre d'arbre du kit correspond à celui des moteurs achetés (souvent 3,175mm/1/8\" en modélisme RC). Le budget énergie de l'app (`thrusterMaxW`, actuellement 55W) reste à ajuster une fois la puissance réelle des 2 moteurs connue.",
-    specs: [['Type', '2 moteurs de bateau 12V (déjà en stock)'], ['Reste à acheter', 'Kit arbre flexible + étambot + hélice (×2), diamètre d\'arbre à vérifier'], ['Commande', 'Pont en H BTS7960 (×2)'], ['Disposition', 'Gauche / Droite, pilotage différentiel']],
-    priceLabel: '≈ 45-120 €/kit arbre+étambot+hélice → 90-240 € pour 2 (moteurs déjà achetés, hors budget)', priceValue: 150, buyLabel: 'Pas de lien précis vérifié pour le kit arbre/étambot/hélice — chercher « kit arbre flexible étambot hélice bateau RC » (eBay, boutiques modélisme RC) selon le diamètre d\'arbre de tes moteurs',
+    name: 'Moteurs électriques (×2)', category: 'Propulsion',
+    desc: "2 moteurs électriques de barque Orangemarine 35 lbs 12V (déjà achetés), fixés par leur pince sur une planche verticale, barre bloquée bien droite. L'ESP32 les commande directement via les ponts en H (le sélecteur 5 vitesses de la poignée est contourné). Leur position et leur sens de poussée se règlent ci-dessous : le robot en déduit lui-même comment se déplacer (pivoter puis avancer, ou aller directement dans les 4 directions).",
+    specs: [['Modèle', 'Orangemarine 35 lbs, 12V, 5 vitesses AV / 2 AR (sélecteur contourné)'], ['Courant estimé', '≈ 35 A à fond par moteur (déduit de l\'autonomie annoncée, à mesurer)'], ['Commande', 'Pont en H BTS7960 (×2) — puissance limitée par défaut à 60 %'], ['Protection', 'Fusible ≈ 40 A par moteur, câble 6 mm²']],
+    priceLabel: 'Déjà achetés', priceValue: 0, buyLabel: 'Moteurs déjà en stock',
   },
   liftmotor: {
     name: 'Motoréducteur de levage (×2)', category: 'Curage',
@@ -8589,26 +8731,37 @@ function buildRobotBoxes(boxOpen) {
   // vertical, safran sous le nez, hélice 3 pales) — montés à l'arrière (poupe), un par ponton,
   // pilotage différentiel gauche/droite (v1 du robot, plus de montage en X à 4 propulseurs, voir
   // controlThrusters() dans le firmware et "Propulsion différentielle").
-  const thrusterMounts = [
-    { x: -fCenterX, y: -robotHalfY, axis: 'y', sign: -1 }, // gauche (arrière)
-    { x: fCenterX,  y: -robotHalfY, axis: 'y', sign: -1 }, // droite (arrière)
-  ];
-  for (const { x: mx, y: my, axis, sign } of thrusterMounts) {
+  // Position et sens de poussée de chaque moteur : ceux réglés par l'utilisateur (voir
+  // getMotorLayout / renderMotorLayoutPanel) — le corps du moteur s'étend à l'opposé de sa
+  // poussée (hélice derrière). Dessin limité aux 4 directions principales (boxes alignées).
+  const thrusterMounts = getMotorLayout().map((m, idx) => {
+    const a = ((Math.round(m.angle / 90) * 90) % 360 + 360) % 360;
+    return { x: m.x, y: m.y, axis: (a === 0 || a === 180) ? 'y' : 'x', sign: (a === 0 || a === 90) ? -1 : 1, idx };
+  });
+  for (const { x: mx, y: my, axis, sign, idx } of thrusterMounts) {
+    // Moteur sélectionné dans le panneau de réglage : surligné en ambre
+    const hl = state.robotView.selectedMotor === idx && state.robotView.selectedPart === 'thrusters';
+    const bodyColor = hl ? '#d97706' : '#0b0f19';
     const place = (u, v, z, hu, hv, hz, color) => {
       if (axis === 'y') push(mx + v, my + sign * u, z, hv, hu, hz, color, 'thrusters');
       else push(mx + sign * u, my + v, z, hu, hv, hz, color, 'thrusters');
     };
-    const shaftTopZ = 0, shaftBotZ = -0.40; // remonte jusqu'au plan de l'armature (z=0, niveau des traverses) pour s'y fixer
-    push(mx, my, (shaftTopZ + shaftBotZ) / 2, 0.012, 0.012, (shaftTopZ - shaftBotZ) / 2, '#111827', 'thrusters'); // arbre de fixation
+    // Moteur électrique de barque (Orangemarine 35 lbs) : tête de commande + barre au-dessus du
+    // pont, tube vertical, moteur immergé (≈ 28 cm × Ø10 cm) et hélice Ø ≈ 23 cm derrière lui.
+    const shaftTopZ = 0.32, shaftBotZ = -0.45;
+    push(mx, my, (shaftTopZ + shaftBotZ) / 2, 0.014, 0.014, (shaftTopZ - shaftBotZ) / 2, '#111827', 'thrusters'); // tube
+    push(mx, my, shaftTopZ + 0.05, 0.07, 0.07, 0.05, bodyColor, 'thrusters');                                    // tête de commande
+    place(0.16, 0, shaftTopZ + 0.05, 0.12, 0.012, 0.012, '#374151');                                               // barre (bloquée droite)
+    place(0.10, 0, shaftTopZ - 0.12, 0.10, 0.02, 0.01, '#4b5563');                                                  // pince de fixation
     const bz = shaftBotZ;
-    place(0.018, 0, bz, 0.018, 0.026, 0.026, '#0b0f19'); // nez
-    place(0.081, 0, bz, 0.045, 0.032, 0.032, '#0b0f19'); // corps principal
-    place(0.138, 0, bz, 0.012, 0.028, 0.028, '#0b0f19'); // culot arrière
-    place(0.03, 0, bz - 0.045, 0.007, 0.005, 0.018, '#0b0f19'); // safran sous le nez
-    const propU = 0.176;
-    place(propU, 0, bz, 0.01, 0.014, 0.014, '#111827'); // moyeu de l'hélice
-    for (const [dv, dz] of [[0, 0.032], [0.028, -0.016], [-0.028, -0.016]]) {
-      place(propU + 0.006, dv, bz + dz, 0.006, 0.017, 0.017, '#111827'); // pale
+    place(0.02, 0, bz, 0.03, 0.04, 0.04, bodyColor);   // nez
+    place(0.12, 0, bz, 0.08, 0.05, 0.05, bodyColor);   // corps du moteur
+    place(0.22, 0, bz, 0.02, 0.04, 0.04, bodyColor);   // culot
+    place(0.10, 0, bz - 0.08, 0.04, 0.006, 0.03, bodyColor); // aileron sous le moteur
+    const propU = 0.27;
+    place(propU, 0, bz, 0.015, 0.02, 0.02, '#111827'); // moyeu de l'hélice
+    for (const [dv, dz] of [[0, 0.07], [0.06, -0.035], [-0.06, -0.035]]) {
+      place(propU + 0.008, dv, bz + dz, 0.008, 0.035, 0.035, '#111827'); // pale
     }
   }
 
@@ -8647,6 +8800,7 @@ function buildRobotBoxes(boxOpen) {
   // l'utilisateur.
   const edits = state.robotEdits || { overrides: {}, custom: [] };
   for (const [partId, ov] of Object.entries(edits.overrides)) {
+    if (partId === 'thrusters') continue; // placés par la disposition des moteurs, pas par un décalage global
     // Une pièce composite (ex. la caisse électrique) déplacée/redimensionnée doit emporter avec
     // elle ses sous-composants — sans quoi ils gardent leurs coordonnées d'origine, tagués avec
     // leur PROPRE partId (ex. 'battery'), pas 'controlbox' : ils "restaient sur place" alors que
@@ -9165,6 +9319,95 @@ function toggleRobotBoxOpen() {
   else { renderRobotScene(); if (cur) renderRobotDetailPanel(cur); }
 }
 
+// ── Réglage de la disposition des moteurs (fiche « Moteurs électriques ») ─────
+// Position (cm) et sens de poussée de chaque moteur, tels que montés en réel. Enregistré dans les
+// paramètres (synchronisés entre appareils) et envoyé au robot avec chaque commande.
+const MOTOR_DIRS = [[0, 'vers l\'avant'], [90, 'vers la droite'], [180, 'vers l\'arrière'], [270, 'vers la gauche']];
+const MOTOR_OUTPUTS = ['sortie moteur 1 (GPIO 25/26/27)', 'sortie moteur 2 (GPIO 32/33/15)'];
+function _setMotorLayout(layout) {
+  params.motorLayout = layout.map(m => ({ x: Math.round(m.x * 100) / 100, y: Math.round(m.y * 100) / 100, angle: m.angle }));
+  persistParams();
+  updateMotorLabelsUI();
+  renderRobotScene();
+  renderRobotDetailPanel('thrusters');
+  renderAllPondCanvases();
+}
+function applyMotorPreset(key) {
+  const p = MOTOR_PRESETS[key];
+  if (!p) return;
+  _setMotorLayout(p.motors.map(m => ({ ...m })));
+  showToast(`Disposition « ${p.label} » appliquée`, 'success');
+}
+function editMotor(idx, field, value) {
+  const layout = getMotorLayout().map(m => ({ ...m }));
+  const v = parseFloat(value);
+  if (!Number.isFinite(v)) return;
+  if (field === 'x') layout[idx].x = Math.max(-1.5, Math.min(1.5, v / 100));
+  else if (field === 'y') layout[idx].y = Math.max(-1.6, Math.min(1.6, v / 100));
+  else if (field === 'angle') layout[idx].angle = ((v % 360) + 360) % 360;
+  state.robotView.selectedMotor = idx;
+  _setMotorLayout(layout);
+}
+function nudgeMotor(idx, dx, dy) {
+  const m = getMotorLayout()[idx];
+  state.robotView.selectedMotor = idx;
+  editMotor(idx, dx ? 'x' : 'y', Math.round(((dx ? m.x : m.y) * 100) + (dx || dy) * 5));
+}
+function selectMotor(idx) {
+  state.robotView.selectedMotor = idx;
+  renderRobotScene();
+  renderRobotDetailPanel('thrusters');
+}
+function setMotorMaxPct(value) {
+  const v = parseFloat(value);
+  if (!Number.isFinite(v)) return;
+  params.motorMaxPct = Math.max(10, Math.min(100, Math.round(v)));
+  persistParams();
+}
+function renderMotorLayoutPanel() {
+  const layout = getMotorLayout();
+  const caps = motorCapabilities(layout);
+  const mode = propulsionMode(layout);
+  const yn = ok => ok ? '<b class="ml-yes">oui</b>' : '<b class="ml-no">non</b>';
+  const sel = state.robotView.selectedMotor ?? -1;
+  const presetBtns = Object.entries(MOTOR_PRESETS).map(([k, p]) =>
+    `<button class="btn btn-secondary btn-sm" onclick="applyMotorPreset('${k}')">${p.label}</button>`).join('');
+  const motorsHTML = layout.map((m, i) => `
+    <div class="ml-motor${sel === i ? ' active' : ''}" onclick="if(event.target===this||event.target.classList.contains('ml-motor-head'))selectMotor(${i})">
+      <div class="ml-motor-head">Moteur ${i + 1} · ${motorLabel(m)} <span class="ml-out">${MOTOR_OUTPUTS[i]}</span></div>
+      <div class="ml-grid">
+        <label>Gauche (−) / droite (+), cm<input type="number" step="5" value="${Math.round(m.x * 100)}" onfocus="selectMotor(${i})" onchange="editMotor(${i},'x',this.value)"></label>
+        <label>Arrière (−) / avant (+), cm<input type="number" step="5" value="${Math.round(m.y * 100)}" onfocus="selectMotor(${i})" onchange="editMotor(${i},'y',this.value)"></label>
+        <label>Pousse le robot…<select onfocus="selectMotor(${i})" onchange="editMotor(${i},'angle',this.value)">
+          ${MOTOR_DIRS.map(([a, l]) => `<option value="${a}"${Math.round(m.angle) === a ? ' selected' : ''}>${l}</option>`).join('')}
+        </select></label>
+      </div>
+      <div class="ml-nudge" aria-label="Déplacer le moteur de 5 cm">
+        <button onclick="nudgeMotor(${i},-1,0)" title="5 cm vers la gauche">←</button>
+        <button onclick="nudgeMotor(${i},0,1)" title="5 cm vers l'avant">↑</button>
+        <button onclick="nudgeMotor(${i},0,-1)" title="5 cm vers l'arrière">↓</button>
+        <button onclick="nudgeMotor(${i},1,0)" title="5 cm vers la droite">→</button>
+      </div>
+    </div>`).join('');
+  return `
+    <div class="robot-edit-panel ml-panel">
+      <div class="robot-edit-head">⚙ Disposition des moteurs</div>
+      <p class="robot-edit-hint">Place chaque moteur comme sur le vrai robot (repère : centre du robot, vu de dessus, avant vers le haut). « Pousse le robot » = sens dans lequel il fait avancer le robot quand il tourne en marche avant. Le robot s'en sert pour savoir comment se déplacer.</p>
+      <div class="ml-presets">${presetBtns}</div>
+      ${motorsHTML}
+      <div class="ml-caps">
+        <div>Avancer / reculer : ${yn(caps.forward > 0.7)} · Aller sur le côté : ${yn(caps.lateral > 0.7)} · Pivoter sur place : ${yn(caps.yaw > 0.7)}</div>
+        <div class="ml-mode">${mode === 'translation'
+          ? 'Le robot ira directement vers chaque case, sans pivoter. Il ne peut pas tourner sur lui-même : la rotation du tuyau est surveillée et le robot s\'arrête si elle dépasse la limite.'
+          : 'Le robot pivotera vers chaque case puis avancera (ou reculera pour ménager le tuyau).'}</div>
+      </div>
+      <label class="robot-edit-field">Puissance max des moteurs (%)
+        <input type="number" min="10" max="100" step="5" value="${Math.round(params.motorMaxPct || 60)}" onchange="setMotorMaxPct(this.value)">
+      </label>
+      <p class="robot-edit-hint">60 % par défaut : les ponts en H actuels sont justes pour ces moteurs (≈ 35 A à fond).</p>
+    </div>`;
+}
+
 function renderRobotDetailPanel(partId) {
   const panel = document.getElementById('robotDetailPanel');
   const body = document.getElementById('robotDetailBody');
@@ -9196,7 +9439,8 @@ function renderRobotDetailPanel(partId) {
     }).join('') + `</div>`;
     html += `<button class="btn btn-secondary btn-sm robot-toggle-box-btn" onclick="toggleRobotBoxOpen()">${state.robotView.boxOpen ? '🔒 Fermer la caisse' : '🔓 Ouvrir la caisse'}</button>`;
   }
-  if (state.robotView.editMode && !part.parent) html += renderRobotEditControls(partId, part);
+  if (partId === 'thrusters') html += renderMotorLayoutPanel();
+  else if (state.robotView.editMode && !part.parent) html += renderRobotEditControls(partId, part);
   body.innerHTML = html;
   panel.style.display = 'block';
 }
@@ -10324,6 +10568,7 @@ function init() {
 
   // Aligne boutons et libellés sur le mode par défaut (Robot réel).
   setRobotMode(state.robotMode);
+  updateMotorLabelsUI();
   try { toggleCtrlRobotDetails(localStorage.getItem('aquabot_ctrl_details_open') === '1'); } catch {}
 
   // Save on unload

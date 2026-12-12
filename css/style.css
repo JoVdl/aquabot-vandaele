@@ -1249,7 +1249,7 @@ svg { display: block; }
 .robot-side-col { display: flex; flex-direction: column; gap: 12px; }
 .robot-detail-card { font-size: 11px; }
 .robot-detail-card .card-header, .robot-3d-card .card-header { justify-content: space-between; }
-#robotDetailBody { padding: 12px 14px; max-height: 420px; overflow-y: auto; }
+#robotDetailBody { padding: 12px 14px; max-height: min(75vh, 760px); overflow-y: auto; overscroll-behavior: contain; }
 .robot-detail-cat {
   font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
   color: var(--accent); margin-bottom: 4px;
@@ -1598,3 +1598,31 @@ svg { display: block; }
 .ctrl-icon-btn { justify-content: center; align-items: center; width: 38px; height: 34px; padding: 0; }
 .ctrl-icon-btn svg { width: 17px; height: 17px; fill: currentColor; }
 .control-popover .popover-sep { margin: 2px 0; }
+
+/* Disposition des moteurs (fiche « Moteurs électriques », onglet Robot) */
+.ml-panel { display: flex; flex-direction: column; gap: 10px; }
+.ml-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.ml-motor {
+  border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px; background: var(--bg-card);
+  display: flex; flex-direction: column; gap: 8px; cursor: pointer;
+}
+.ml-motor.active { border-color: #d97706; box-shadow: 0 0 0 2px color-mix(in srgb, #d97706 25%, transparent); }
+.ml-motor-head { font-size: 12px; font-weight: 700; color: var(--text-1); }
+.ml-out { display: block; font-size: 10px; font-weight: 500; color: var(--text-3); }
+.ml-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ml-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 10.5px; color: var(--text-2); }
+.ml-grid label:last-child { grid-column: 1 / -1; }
+.ml-grid input, .ml-grid select {
+  padding: 6px 8px; font-size: 12px; background: var(--bg-input, var(--bg-card-2)); color: var(--text-1);
+  border: 1px solid var(--border); border-radius: var(--radius-sm); font-variant-numeric: tabular-nums;
+}
+.ml-nudge { display: flex; gap: 6px; }
+.ml-nudge button {
+  flex: 1; padding: 6px 0; font-size: 15px; font-weight: 700; cursor: pointer;
+  background: var(--bg-card-2); color: var(--text-1); border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+.ml-nudge button:hover { border-color: var(--accent); }
+.ml-caps { font-size: 11.5px; color: var(--text-2); line-height: 1.5; background: var(--bg-card); border-radius: var(--radius-sm); padding: 8px; }
+.ml-yes { color: var(--success); }
+.ml-no { color: var(--danger); }
+.ml-mode { margin-top: 4px; color: var(--text-1); }

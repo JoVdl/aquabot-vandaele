@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>AquaBot Vandaele — Curage Autonome 2026</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="css/style.css?v=175">
+  <link rel="stylesheet" href="css/style.css?v=176">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
   <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" crossorigin=""/>
 </head>
@@ -26,7 +26,7 @@
         <span class="logo-title">AquaBot <span class="logo-company">Vandaele</span></span>
         <!-- Numéro de version — à incrémenter de 1 à chaque push vers main (voir CLAUDE.md),
              pour que l'utilisateur voie en un coup d'œil si son appareil a la dernière version. -->
-        <span class="logo-version" id="appVersion">v175</span>
+        <span class="logo-version" id="appVersion">v176</span>
       </div>
     </div>
     <div class="header-status">
@@ -139,8 +139,8 @@
                 </div>
                 <div class="mini-propulsion">
                   <div class="mini-motor-grid">
-                    <div class="mini-motor-cell"><span class="mini-motor-lbl">Gauche</span><span class="mini-motor-val" id="motorVal0mini">0%</span><div class="mini-motor-fill" id="motorFill0mini"></div></div>
-                    <div class="mini-motor-cell"><span class="mini-motor-lbl">Droite</span><span class="mini-motor-val" id="motorVal1mini">0%</span><div class="mini-motor-fill" id="motorFill1mini"></div></div>
+                    <div class="mini-motor-cell"><span class="mini-motor-lbl" data-motor-lbl="0">Gauche</span><span class="mini-motor-val" id="motorVal0mini">0%</span><div class="mini-motor-fill" id="motorFill0mini"></div></div>
+                    <div class="mini-motor-cell"><span class="mini-motor-lbl" data-motor-lbl="1">Droite</span><span class="mini-motor-val" id="motorVal1mini">0%</span><div class="mini-motor-fill" id="motorFill1mini"></div></div>
                   </div>
                   <div class="mini-heading">
                     <div class="mini-heading-compass"><div class="mini-heading-needle" id="headingNeedleMini"></div></div>
@@ -369,8 +369,8 @@
             <button class="action-bar-btn" id="btnSectionPropulsion" onclick="togglePropulsionPopover()" title="Propulsion">🧭</button>
             <div class="popover section-popover" id="propulsionPopover">
               <div class="motor-grid panel-motor-grid">
-                <div class="motor-item"><span class="motor-lbl">Gauche</span><div class="motor-bar-track"><div class="motor-bar-fill" id="motorBar0" style="width:0%"></div></div><span class="motor-val" id="motorVal0">0%</span></div>
-                <div class="motor-item"><span class="motor-lbl">Droite</span><div class="motor-bar-track"><div class="motor-bar-fill" id="motorBar1" style="width:0%"></div></div><span class="motor-val" id="motorVal1">0%</span></div>
+                <div class="motor-item"><span class="motor-lbl" data-motor-lbl="0">Gauche</span><div class="motor-bar-track"><div class="motor-bar-fill" id="motorBar0" style="width:0%"></div></div><span class="motor-val" id="motorVal0">0%</span></div>
+                <div class="motor-item"><span class="motor-lbl" data-motor-lbl="1">Droite</span><div class="motor-bar-track"><div class="motor-bar-fill" id="motorBar1" style="width:0%"></div></div><span class="motor-val" id="motorVal1">0%</span></div>
               </div>
               <div class="heading-wrap panel-heading-wrap">
                 <div class="heading-compass"><div class="heading-needle" id="headingNeedle"></div></div>
@@ -1176,6 +1176,6 @@
     window.db = firebase.firestore();
   } catch(e) { console.warn("Firebase init failed:", e.message); }
 </script>
-<script src="js/app.js?v=175"></script>
+<script src="js/app.js?v=176"></script>
 </body>
 </html>

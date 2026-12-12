@@ -193,6 +193,24 @@ struct HoseNav {
   int   targetKey;
 };
 HoseNav hoseNav = { 0, 0, false, false, false, 0, -1 };
+bool hoseAlarm = false;               // rotation du tuyau dépassée sans pouvoir la corriger (voir controlThrusters)
+unsigned long hoseAlarmGraceUntil = 0;
+
+// ── Disposition des moteurs ───────────────────────────────────────────
+// Réglée dans l'app (modèle 3D, onglet Robot) et envoyée avec chaque commande ("x,y,angle;..."
+// en cm, cm, degrés). Repère robot : x vers la droite, y vers l'avant ; angle = sens dans lequel
+// le moteur pousse le robot en marche avant (0 avant, 90 droite, 180 arrière, 270 gauche). Le
+// pilotage s'en déduit (voir computeMotorModel / allocateThrust) — même logique que js/app.js.
+struct MotorDef { float x, y, angle; };
+MotorDef motorLayout[2] = { { -1.0f, -0.72f, 0.0f }, { 1.0f, -0.72f, 0.0f } }; // différentiel par défaut
+float motorCols[2][3];          // [droite, avant, couple horaire] par moteur, pour une commande unitaire
+bool  propTranslation = false;  // true : avance ET va sur le côté sans pivoter (avant/arrière + latéral)
+float p_motorMaxPct   = 60.0f;  // % du PWM max (ponts en H justes pour des moteurs de barque ~35 A)
+float motorPwmNow[2]  = { 0, 0 };
+float motorThrust[4] = {0, 0, 0, 0}; // [0]/[1] = moteurs 1/2 (-255..255, pour la télémétrie) — [2]/[3] inutilisés
+unsigned long lastMotorApplyMs = 0;
+#define MOTOR_RAMP_PWM_PER_S 300.0f  // montée/descente progressive : jamais d'à-coup ni d'inversion brutale
+Preferences motorPrefs;
 float waterSurfaceAlt      = 0;   // m — altitude filtrée de la surface de l'eau
 bool  waterLevelEverValid  = false;
 unsigned long lastWaterLevelMs = 0;
@@ -331,7 +349,7 @@ void motorStop(int i) {
 }
 
 void stopAllMotors() {
-  for (int i = 0; i < 2; i++) motorStop(i); // 2 moteurs (gauche/droite), voir controlThrusters()
+  for (int i = 0; i < 2; i++) { motorStop(i); motorPwmNow[i] = 0; motorThrust[i] = 0; } // arrêt immédiat, sans rampe
   pumpMotorStop();
   bathyMotorStop();
 }
@@ -558,7 +576,84 @@ void readCompass() {
 // montage en X, pas de translation latérale pure : pour se décaler sur le côté, le robot doit
 // d'abord pivoter vers la cible.
 // ─────────────────────────────────────────────────────────────────────
-float motorThrust[4] = {0, 0, 0, 0}; // [0]=gauche, [1]=droite (-255..255, pour la télémétrie) — [2]/[3] inutilisés (2 moteurs seulement)
+
+// Moindres carrés : commandes des 2 moteurs qui approchent au mieux l'effort w = [droite, avant, couple].
+void solveThrust(const float w[3], float u[2]) {
+  const float* c0 = motorCols[0]; const float* c1 = motorCols[1];
+  float a = c0[0]*c0[0] + c0[1]*c0[1] + c0[2]*c0[2] + 1e-6f;
+  float b = c0[0]*c1[0] + c0[1]*c1[1] + c0[2]*c1[2];
+  float d = c1[0]*c1[0] + c1[1]*c1[1] + c1[2]*c1[2] + 1e-6f;
+  float r0 = c0[0]*w[0] + c0[1]*w[1] + c0[2]*w[2];
+  float r1 = c1[0]*w[0] + c1[1]*w[1] + c1[2]*w[2];
+  float det = a * d - b * b;
+  u[0] = (d * r0 - b * r1) / det;
+  u[1] = (a * r1 - b * r0) / det;
+}
+// Qualité (0..1) avec laquelle la disposition produit l'effort unitaire w.
+float thrustCapability(float wx, float wy, float wt) {
+  float w[3] = { wx, wy, wt }, u[2];
+  solveThrust(w, u);
+  float e = 0;
+  for (int k = 0; k < 3; k++) { float r = motorCols[0][k] * u[0] + motorCols[1][k] * u[1] - w[k]; e += r * r; }
+  return max(0.0f, 1.0f - sqrtf(e));
+}
+void computeMotorModel() {
+  for (int i = 0; i < 2; i++) {
+    float a = motorLayout[i].angle * PI / 180.0f, dx = sinf(a), dy = cosf(a);
+    motorCols[i][0] = dx;
+    motorCols[i][1] = dy;
+    motorCols[i][2] = motorLayout[i].y * dx - motorLayout[i].x * dy;
+  }
+  propTranslation = thrustCapability(0, 1, 0) > 0.7f && thrustCapability(1, 0, 0) > 0.7f;
+}
+// Commandes moteurs (-1..1) pour l'effort w, le plus sollicité des deux à `effort` (0..1).
+void allocateThrust(const float w[3], float effort, float u[2]) {
+  solveThrust(w, u);
+  float m = max(fabsf(u[0]), fabsf(u[1]));
+  if (m < 1e-6f || effort <= 0) { u[0] = u[1] = 0; return; }
+  float k = min(1.0f, effort) / m;
+  u[0] *= k; u[1] *= k;
+}
+// Lit "x,y,angle;x,y,angle" dans motorLayout (sans toucher à rien si le texte est invalide).
+// Pas de type MotorDef dans la signature : l'IDE Arduino déclare les fonctions en tête de
+// fichier, avant la définition de la structure.
+bool parseMotorLayout(const String& str) {
+  int x0, y0, a0, x1, y1, a1;
+  if (sscanf(str.c_str(), "%d,%d,%d;%d,%d,%d", &x0, &y0, &a0, &x1, &y1, &a1) != 6) return false;
+  motorLayout[0].x = x0 / 100.0f; motorLayout[0].y = y0 / 100.0f; motorLayout[0].angle = (float)a0;
+  motorLayout[1].x = x1 / 100.0f; motorLayout[1].y = y1 / 100.0f; motorLayout[1].angle = (float)a1;
+  return true;
+}
+void motorLayoutLoad() {
+  motorPrefs.begin("motors", true);
+  String str = motorPrefs.getString("layout", "");
+  p_motorMaxPct = motorPrefs.getFloat("maxPct", p_motorMaxPct);
+  motorPrefs.end();
+  if (str.length()) parseMotorLayout(str);
+  computeMotorModel();
+  Serial.println(String("[MOTEURS] Disposition ") + (str.length() ? str : String("par défaut (différentiel)"))
+                 + " — " + (propTranslation ? "déplacement direct dans les 4 directions" : "pivoter puis avancer")
+                 + ", puissance max " + String(p_motorMaxPct, 0) + " %");
+}
+// Applique des commandes (-1..1) aux 2 moteurs : limite de puissance, zone morte, rampe.
+void applyMotorCommands(const float u[2]) {
+  unsigned long now = millis();
+  float dt = lastMotorApplyMs ? (now - lastMotorApplyMs) / 1000.0f : 0.05f;
+  lastMotorApplyMs = now;
+  dt = min(dt, 0.2f);
+  float maxPwm = 255.0f * p_motorMaxPct / 100.0f;
+  for (int i = 0; i < 2; i++) {
+    float target = constrain(u[i], -1.0f, 1.0f) * maxPwm;
+    if (fabsf(target) < MIN_PWM) target = 0;
+    float step = MOTOR_RAMP_PWM_PER_S * dt;
+    motorPwmNow[i] += constrain(target - motorPwmNow[i], -step, step);
+    float v = motorPwmNow[i];
+    motorThrust[i] = v;
+    if (fabsf(v) < MIN_PWM * 0.5f) motorStop(i);
+    else if (v > 0)                motorForward(i, (int)v);
+    else                           motorReverse(i, (int)-v);
+  }
+}
 
 float wrap180(float a) {
   while (a > 180.0f)   a -= 360.0f;
@@ -579,7 +674,9 @@ float hoseMisalignDeg() {
 void hoseTrackTwist() {
   if (!hoseAnchorSet || !gpsValid || !compassReady) return;
   float e = hoseMisalignDeg();
-  hoseNav.twist = hoseNav.havePrev ? hoseNav.twist + wrap180(e - hoseNav.prevE) : e;
+  // Départ : disposition qui pivote → écart réel (le robot réalignera la sortie vers l'ancre) ;
+  // avant/arrière + latéral (pas de pivot) → rotation comptée depuis le départ.
+  hoseNav.twist = hoseNav.havePrev ? hoseNav.twist + wrap180(e - hoseNav.prevE) : (propTranslation ? 0.0f : e);
   hoseNav.prevE = e;
   hoseNav.havePrev = true;
 }
@@ -637,7 +734,34 @@ void controlThrusters() {
   float dx = targetPos.x - currentPos.x, dy = targetPos.y - currentPos.y;
   float distToTarget = dist2D(currentPos, targetPos);
   if (distToTarget < ARRIVAL_THRESHOLD) { stopAllMotors(); return; }
+  float effortDist = constrain(distToTarget * KP_THRUST / MAX_PWM, 0.0f, 1.0f); // ralentit en approchant
+  float u[2];
 
+  // ── Disposition avant/arrière + latéral : droit vers la cible, sans pivoter ──
+  // Le robot ne peut pas tourner sur lui-même : la direction de la cible est exprimée dans son
+  // propre repère (grâce à la boussole) et répartie entre le moteur avant/arrière et le latéral.
+  if (propTranslation) {
+    float h = currentHeading * PI / 180.0f;
+    float w[3] = { (dx * cosf(h) - dy * sinf(h)) / distToTarget,   // vers la droite du robot
+                   (dx * sinf(h) + dy * cosf(h)) / distToTarget,   // vers l'avant du robot
+                   0.0f };
+    // Tuyau : rotation surveillée mais pas corrigeable — au-delà de la limite, pause + alerte
+    // (l'app l'affiche ; « Reprendre » laisse 1 min pour le dévriller ou repartir).
+    if (hoseAnchorSet && hoseNav.havePrev && fabsf(hoseNav.twist) > p_hoseTwistMax + 20.0f
+        && millis() > hoseAlarmGraceUntil && robotState == STATE_MOVING) {
+      hoseAlarm = true;
+      stopAllMotors();
+      stateBeforePause = robotState;
+      robotState = STATE_PAUSED;
+      Serial.println("[TUYAU] Rotation " + String(hoseNav.twist, 0) + "° : trop vrillé, robot en pause");
+      return;
+    }
+    allocateThrust(w, effortDist, u);
+    applyMotorCommands(u);
+    return;
+  }
+
+  // ── Disposition qui pivote (différentiel, ou latéral à l'avant) : pivoter puis avancer ──
   float bearingDeg = atan2f(dx, dy) * 180.0f / PI;               // 0 = Nord
   // Avec une ancre de tuyau : orientation qui ne vrille jamais le tuyau (voir hoseSteer) — le
   // robot peut reculer ou tourner « dans l'autre sens ». Sinon : cap direct vers la cible.
@@ -652,21 +776,12 @@ void controlThrusters() {
   // bon cap, et d'autant plus qu'il est bien aligné (cos²) — avancer en tournant lui faisait
   // décrire des cercles autour de la cible (et vriller le tuyau) au lieu de l'atteindre.
   float align = fabsf(relDeg) < 60.0f ? cosf(relRad) * cosf(relRad) : 0.0f;
-  float forward = dir * constrain(distToTarget * KP_THRUST, 0.0f, MAX_PWM) * align;
-  float turn     = constrain(relDeg * KP_TURN, -MAX_PWM, MAX_PWM);
-
-  float thrust[2] = {
-    forward + turn, // gauche — pousse plus fort que la droite pour pivoter à droite
-    forward - turn, // droite
-  };
-
-  for (int i = 0; i < 2; i++) {
-    motorThrust[i] = constrain(thrust[i], -MAX_PWM, MAX_PWM);
-    float mag = fabsf(motorThrust[i]);
-    if (mag < MIN_PWM) { motorStop(i); motorThrust[i] = 0; continue; }
-    if (motorThrust[i] >= 0) motorForward(i, (int)mag);
-    else                     motorReverse(i, (int)mag);
-  }
+  float fwd  = dir * effortDist * align;
+  float turn = constrain(relDeg * KP_TURN / MAX_PWM, -1.0f, 1.0f);
+  // Répartition selon la disposition réelle des moteurs (voir allocateThrust)
+  float w[3] = { 0.0f, fwd, turn };
+  allocateThrust(w, max(fabsf(fwd), fabsf(turn)), u);
+  applyMotorCommands(u);
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -1285,6 +1400,22 @@ void pollCommands() {
   if (pondNameField.length()) currentPondName = pondNameField;
   // Hauteur de l'antenne GPS au-dessus de l'eau (réglage de l'app), jointe à chaque commande.
   p_antennaHeight = fsNum(fields["antennaHeight"], p_antennaHeight);
+  // Disposition des moteurs + puissance max (voir computeMotorModel) — gardées en mémoire
+  String motorsField = fields["motors"]["stringValue"] | "";
+  float maxPct = constrain(fsNum(fields["motorMaxPct"], p_motorMaxPct), 10.0f, 100.0f);
+  if ((motorsField.length() && parseMotorLayout(motorsField)) || maxPct != p_motorMaxPct) {
+    bool wasTranslation = propTranslation;
+    p_motorMaxPct = maxPct;
+    computeMotorModel();
+    if (wasTranslation != propTranslation) { hoseNav.havePrev = false; hoseNav.haveMode = false; }
+    motorPrefs.begin("motors", false);
+    if (motorsField.length()) motorPrefs.putString("layout", motorsField);
+    motorPrefs.putFloat("maxPct", p_motorMaxPct);
+    motorPrefs.end();
+    if (wasTranslation != propTranslation || motorsField.length())
+      Serial.println(String("[MOTEURS] ") + motorsField + " — "
+                     + (propTranslation ? "déplacement direct dans les 4 directions" : "pivoter puis avancer"));
+  }
   // Tuyau : ancre sur la berge + sortie sur le robot + rotation max (voir hoseSteer)
   if (!fields["hoseAnchorLat"].isNull()) {
     double la = fields["hoseAnchorLat"]["doubleValue"] | 0.0;
@@ -1365,6 +1496,7 @@ void pollCommands() {
   // ── RESUME ────────────────────────────────────────────────────────
   else if (cmd == "resume" && robotState == STATE_PAUSED) {
     robotState = stateBeforePause;
+    if (hoseAlarm) { hoseAlarm = false; hoseAlarmGraceUntil = millis() + 60000UL; }
   }
 
   // ── STOP ──────────────────────────────────────────────────────────
@@ -1547,6 +1679,9 @@ void sendTelemetry() {
            + "\"hoseTwistMax\":" + fsD(p_hoseTwistMax) + ","
            + "\"hoseReverse\":" + fsB(hoseNav.reverse && robotState == STATE_MOVING) + ",")
          : String("")) +
+    "\"hoseAlarm\":"      + fsB(hoseAlarm) + ","
+    "\"propMode\":"       + fsS(propTranslation ? "translation" : "pivot") + ","
+    "\"motorMaxPct\":"    + fsD(p_motorMaxPct) + ","
     // motorThrust est en PWM brut (-255..255) — l'app (côté simulation comme réel) attend un
     // pourcentage (-100..100), voir computeInstantPowerBreakdown() dans js/app.js.
     "\"motor0\":"        + fsD(motorThrust[0] / 255.0f * 100.0f) + ","
@@ -1640,13 +1775,12 @@ void robotTick(float dt) {
         manualLiftCmd = "stop"; manualBathyLiftCmd = "stop";
       }
 
-      motorThrust[0] = constrain((float)manualLeft,  -MAX_PWM, MAX_PWM);
-      motorThrust[1] = constrain((float)manualRight, -MAX_PWM, MAX_PWM);
-      for (int i = 0; i < 2; i++) {
-        float mag = fabsf(motorThrust[i]);
-        if (mag < MIN_PWM) { motorStop(i); motorThrust[i] = 0; }
-        else if (motorThrust[i] >= 0) motorForward(i, (int)mag);
-        else                          motorReverse(i, (int)mag);
+      // Consignes moteur 1 / moteur 2 calculées par l'app selon la disposition (voir
+      // manualPress dans js/app.js), sur ±MAX_PWM — limitées et lissées comme en automatique.
+      {
+        float um[2] = { constrain(manualLeft / (float)MAX_PWM, -1.0f, 1.0f),
+                        constrain(manualRight / (float)MAX_PWM, -1.0f, 1.0f) };
+        applyMotorCommands(um);
       }
 
       if (manualPumpOn) pumpOn(); else pumpOff();
@@ -1859,6 +1993,7 @@ void setup() {
   Serial.println("\n=== AquaBot ESP32 ===");
 
   motorSetup();
+  motorLayoutLoad();
 
   // WiFi
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
