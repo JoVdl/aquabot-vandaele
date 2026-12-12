@@ -1106,42 +1106,92 @@ String firestoreURL(const String& collection, const String& docId) {
 int lastGetCode   = 0;  // dernier code HTTP de lecture Firestore (commandes) — pour debug/écran
 int lastPatchCode = 0;  // dernier code HTTP d'écriture Firestore (télémétrie) — pour debug/écran
 
+// ── Réseau sur le 2e cœur de l'ESP32 ─────────────────────────────────
+// Chaque échange avec Firestore passe par la 4G et prend de quelques centaines de ms à plus
+// d'une seconde. Avant, ils se faisaient dans loop() : pendant ce temps, plus rien ne pilotait
+// les moteurs (boussole, GPS, corrections ignorés jusqu'à 1-2 s), de quoi faire tourner le
+// robot trop loin ou dépasser sa case. Désormais une tâche dédiée (netTask, cœur 0) fait tous
+// les échanges HTTPS ; loop() (cœur 1) ne fait que piloter, sans jamais attendre le réseau. Les
+// deux se passent des textes (commande reçue, télémétrie à envoyer) sous verrou (netMutex).
+// La connexion sécurisée est aussi gardée ouverte entre deux échanges (keep-alive) : avant,
+// chaque envoi refaisait toute la poignée de main TLS, le plus lent sur une liaison 4G.
+SemaphoreHandle_t netMutex = nullptr;
+String netCmdRaw;            bool netCmdReady = false;          // dernière commande reçue → loop()
+String netTargetsRaw;        bool netTargetsReady = false;      // cibles par case reçues → loop()
+volatile bool netTargetsWanted = false;                         // loop() demande les cibles
+String netTelemetryBody;     bool netTelemetryPending = false;  // loop() → envoi
+WiFiClientSecure netClient;
+HTTPClient       netHttp;
+
 String firestoreGet(const String& col, const String& doc) {
-  WiFiClientSecure client;
-  client.setInsecure();
-  // Une commande avec un long tracé peut faire plusieurs dizaines de Ko une fois récupérée —
-  // 5s (le délai HTTPClient ET le délai de lecture socket du client TLS) suffisaient pour un
-  // petit document mais coupaient la lecture en plein milieu sur un gros, donnant un JSON
-  // tronqué (erreur "IncompleteInput") silencieusement abandonné plus bas.
-  client.setTimeout(15000);
-  HTTPClient https;
-  https.begin(client, firestoreURL(col, doc));
-  https.setTimeout(15000);
-  int code = https.GET();
+  // Une commande avec un long tracé peut faire plusieurs dizaines de Ko : délai large.
+  netHttp.setReuse(true);
+  netHttp.begin(netClient, firestoreURL(col, doc));
+  netHttp.setTimeout(15000);
+  int code = netHttp.GET();
   lastGetCode = code;
   if (code != 200) {
     Serial.println("[FIRESTORE GET] échec " + col + "/" + doc + " → code " + String(code));
   }
-  String result = (code == 200) ? https.getString() : "";
-  https.end();
+  String result = (code == 200) ? netHttp.getString() : "";
+  netHttp.end();
   return result;
 }
 
 bool firestorePatch(const String& col, const String& doc, const String& body) {
-  WiFiClientSecure client;
-  client.setInsecure();
-  client.setTimeout(15000);
-  HTTPClient https;
-  https.begin(client, firestoreURL(col, doc));
-  https.setTimeout(15000);
-  https.addHeader("Content-Type", "application/json");
-  int code = https.PATCH(body);
+  netHttp.setReuse(true);
+  netHttp.begin(netClient, firestoreURL(col, doc));
+  netHttp.setTimeout(15000);
+  netHttp.addHeader("Content-Type", "application/json");
+  int code = netHttp.PATCH(body);
   lastPatchCode = code;
   if (code != 200 && code != 201) {
     Serial.println("[FIRESTORE PATCH] échec " + col + "/" + doc + " → code " + String(code));
   }
-  https.end();
+  netHttp.end();
   return (code == 200 || code == 201);
+}
+
+void netTask(void* arg) {
+  netClient.setInsecure();
+  netClient.setTimeout(15000);
+  unsigned long lastPoll = 0;
+  for (;;) {
+    if (WiFi.status() == WL_CONNECTED) {
+      // Télémétrie en attente (préparée par loop())
+      String body; bool send = false;
+      xSemaphoreTake(netMutex, portMAX_DELAY);
+      if (netTelemetryPending) { body = netTelemetryBody; netTelemetryPending = false; send = true; }
+      xSemaphoreGive(netMutex);
+      if (send) firestorePatch("aquabot_telemetry", ROBOT_ID, body);
+
+      // Commandes
+      if (millis() - lastPoll >= COMMAND_POLL_MS) {
+        lastPoll = millis();
+        String raw = firestoreGet("aquabot_commands", ROBOT_ID);
+        if (raw.length()) {
+          xSemaphoreTake(netMutex, portMAX_DELAY);
+          netCmdRaw = raw; netCmdReady = true;
+          xSemaphoreGive(netMutex);
+        }
+        // Cibles par case demandées par loop() (début de chantier)
+        if (netTargetsWanted) {
+          netTargetsWanted = false;
+          String t = firestoreGet("aquabot_commands", String(ROBOT_ID) + "_targets");
+          xSemaphoreTake(netMutex, portMAX_DELAY);
+          netTargetsRaw = t; netTargetsReady = true;
+          xSemaphoreGive(netMutex);
+        }
+      }
+    }
+    vTaskDelay(pdMS_TO_TICKS(20));
+  }
+}
+
+void netStart() {
+  netMutex = xSemaphoreCreateMutex();
+  // 16 Ko de pile : la poignée de main TLS en a besoin. Cœur 0 (celui du WiFi), loop() reste sur le cœur 1.
+  xTaskCreatePinnedToCore(netTask, "net", 16384, nullptr, 1, nullptr, 0);
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -1267,9 +1317,8 @@ void resetRobotJob() {
 // Format de cellTargets, une entrée par case du tracé, dans le même ordre : "pleine,partielle"
 // en centimètres sous la surface au niveau de référence waterAltRef ; préfixe "d" = profondeurs
 // sans altitude connue (pas de relevé géoréférencé), donc non corrigibles du niveau d'eau.
-void fetchCellTargets() {
+void handleTargetsRaw(const String& raw) {
   targetsFetchAttempts++;
-  String raw = firestoreGet("aquabot_commands", String(ROBOT_ID) + "_targets");
   DynamicJsonDocument doc(32768);
   bool ok = !raw.isEmpty() && deserializeJson(doc, raw) == DeserializationError::Ok;
   JsonObject f = doc["fields"];
@@ -1351,12 +1400,8 @@ void currentCellDepths(float &fullDepth, float &partialDepth) {
 // ─────────────────────────────────────────────────────────────────────
 // LECTURE DES COMMANDES
 // ─────────────────────────────────────────────────────────────────────
-void pollCommands() {
-  String raw = firestoreGet("aquabot_commands", ROBOT_ID);
-  if (raw.isEmpty()) {
-    Serial.println("[CMD DEBUG] corps vide reçu (code GET=" + String(lastGetCode) + ")");
-    return;
-  }
+void handleCommandRaw(const String& raw) {
+  if (raw.isEmpty()) return;
 
   // Une commande "start" avec un tracé (plannedPath) de nombreuses cases peut largement
   // dépasser quelques Ko de JSON une fois mis en forme par l'API REST Firestore (chaque case
@@ -1386,7 +1431,6 @@ void pollCommands() {
 
   // Ignorer les vieilles commandes déjà traitées
   static long long lastCmdTs = 0;
-  Serial.println("[CMD DEBUG] cmd=" + cmd + " tsRaw=" + String(tsRaw) + " lastCmdTs=" + String((long)lastCmdTs));
   if (ts <= lastCmdTs) return;
   lastCmdTs = ts;
 
@@ -1730,7 +1774,10 @@ void sendTelemetry() {
     "\"timestamp\":"     + fsI((int)(millis() / 1000)) +
     "}}";
 
-  firestorePatch("aquabot_telemetry", ROBOT_ID, body);
+  // Envoi par la tâche réseau (netTask) : loop() n'attend jamais la 4G
+  xSemaphoreTake(netMutex, portMAX_DELAY);
+  netTelemetryBody = body; netTelemetryPending = true;
+  xSemaphoreGive(netMutex);
 }
 
 // Puissance instantanée estimée (W), même modèle que computeInstantPowerBreakdown() côté JS —
@@ -2020,6 +2067,9 @@ void setup() {
   Serial.println(compassReady ? "[BOUSSOLE] MMC5603 prête"
                                : "[BOUSSOLE] MMC5603 non détectée — vérifier câblage I2C");
 
+  // Tâche réseau (Firestore) sur l'autre cœur — voir netTask
+  netStart();
+
   // NTRIP Centipède
   connectNTRIP();
 
@@ -2037,10 +2087,14 @@ void loop() {
 
   // Pouls de la boucle — pour vérifier qu'elle tourne à la vitesse attendue et repérer un
   // éventuel blocage long dans une des étapes ci-dessous (GPS/boussole/NTRIP notamment).
-  static unsigned long lastHeartbeat = 0;
+  // Pouls de la boucle de pilotage : nombre de tours par seconde (doit rester élevé, des dizaines
+  // au moins, maintenant que le réseau ne la bloque plus — voir netTask).
+  static unsigned long lastHeartbeat = 0, loopCount = 0;
+  loopCount++;
   if (now - lastHeartbeat >= 10000) {
+    Serial.println("[LOOP] " + String(loopCount * 1000UL / max(1UL, now - lastHeartbeat)) + " tours/s");
     lastHeartbeat = now;
-    Serial.println("[LOOP] t=" + String(now) + " dt=" + String(dt, 3));
+    loopCount = 0;
   }
   // État du GPS toutes les 10 s — pour suivre l'acquisition (satellites, puis fix, puis RTK).
   static unsigned long lastGpsLog = 0;
@@ -2074,14 +2128,20 @@ void loop() {
     bathyTick(dt);
   }
 
-  // Polling commandes Firebase
+  // Commandes / cibles reçues par la tâche réseau (netTask) — traitées ici, sans attendre
+  {
+    String cmdRaw, tgtRaw; bool haveCmd = false, haveTgt = false;
+    xSemaphoreTake(netMutex, portMAX_DELAY);
+    if (netCmdReady)     { cmdRaw = netCmdRaw;     netCmdReady = false;     haveCmd = true; }
+    if (netTargetsReady) { tgtRaw = netTargetsRaw; netTargetsReady = false; haveTgt = true; }
+    xSemaphoreGive(netMutex);
+    if (haveCmd) handleCommandRaw(cmdRaw);
+    if (haveTgt && pendingTargetsJob.length()) handleTargetsRaw(tgtRaw);
+  }
   if (now - lastCommandPoll >= COMMAND_POLL_MS) {
     lastCommandPoll = now;
-    if (WiFi.status() == WL_CONNECTED) {
-      pollCommands();
-      if (pendingTargetsJob.length()) fetchCellTargets();
-    }
-    else { Serial.println("[CMD DEBUG] WiFi non connecté, poll commandes sauté"); WiFi.reconnect(); }
+    if (WiFi.status() != WL_CONNECTED) { Serial.println("[WiFi] non connecté — reconnexion"); WiFi.reconnect(); }
+    else if (pendingTargetsJob.length() && !netTargetsWanted) netTargetsWanted = true;
   }
 
   // Envoi télémétrie
